@@ -20,7 +20,7 @@ main ─────────────────────────
 ```
 
 - **`main`**: untouched during the entire multi-session run. No direct commits.
-- **`session/<YYYY-MM-DD>-<slug>`**: created by the Reviewer (via audit) from `main`. All Worker milestones accumulate here via `--ff-only` merges. Merged back to `main` with `--no-ff` when the session concludes.
+- **`session/<YYYY-MM-DD>-<slug>`**: created by the Reviewer (via audit) from `main`. The Reviewer stays checked out on this branch for the whole run — `PROGRESS.md` and every state update to it (`in_progress:` / `completed:` frontmatter, 「現在進度」 line, decision changelog) is committed here, never left uncommitted and never committed on `main`. All Worker milestones accumulate here via `--ff-only` merges. Merged back to `main` with `--no-ff` when the session concludes.
 - **`worker/<id>`**: one per Worker, branched from the session branch. Workers commit here; Reviewer merges to session branch after review pass.
 
 ## Roles at a glance
@@ -41,7 +41,8 @@ Full job descriptions: `roles/reviewer.md`, `roles/worker.md`, `roles/project-ma
 [Reviewer init]       set_summary "Reviewer, dispatch + review"
                            │
 [Create session branch] git checkout -b session/<YYYY-MM-DD>-<slug> main
-                        (one session branch per multi-session run; created by audit)
+                        (one session branch per multi-session run; created by audit,
+                         which commits PROGRESS.md here — Reviewer stays on this branch)
                            │
 [List peers]           list_peers → find sessionA / sessionB / sessionC ...
                            │
@@ -113,6 +114,8 @@ This creates:
 - A session branch `session/<YYYY-MM-DD>-<slug>` from `main` (all milestones accumulate here)
 - A worktree directory at `../worker-<id>` (sibling to the main repo)
 - A worker branch `worker/<id>` branched from the session branch
+
+The audit command performs step 1 and commits `PROGRESS.md` onto the session branch. The Reviewer stays checked out on the session branch from then on — there is no "switch back to main" until finalize.
 
 The Reviewer includes the worktree path in the first dispatch message so the Worker knows where to `cd`.
 
@@ -189,6 +192,16 @@ With worktree isolation, each Worker edits `PROGRESS.md` in their own worktree �
 - **Skip-list / Decision changelog** — Reviewer-only.
 
 The Reviewer's `git merge --ff-only` integrates each Worker's `PROGRESS.md` edits into the session branch one at a time, so conflicts surface at merge time (fixable) rather than silently corrupting data.
+
+**Milestone checkbox line (machine-readable state).** The first line under each `### Mx.y` heading in `PROGRESS.md` is:
+
+```
+- [ ] <!-- sessionId --> 「註」
+```
+
+The audit writes it unchecked with a placeholder comment. On completion the Worker flips `[ ] → [x]`, replaces `sessionId` with their actual session ID, and appends implementation notes after 「註」. `/multi-session:dispatch`, `/multi-session:status`, and `/multi-session:self-check` all parse this line — a milestone without it is invisible to the tooling.
+
+**Reviewer commits on the session branch.** The Reviewer stays checked out on `session/<slug>` and commits every PROGRESS.md state update (`in_progress:` / `completed:` frontmatter, 「現在進度」 line, decision changelog) there as it happens. Never leave these edits uncommitted — an uncommitted `PROGRESS.md` blocks `git checkout` / merge operations, and committing them on `main` would violate the "main untouched" invariant.
 
 ## Standard pitfalls (and what to do)
 

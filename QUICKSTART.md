@@ -98,7 +98,12 @@ claude mcp add --scope user claude-peers bun ~/claude-peers-mcp/server.ts
 claude mcp list
 ```
 
-You should see `claude-peers` listed without a ✗ Failed-to-connect status. If you see ✗ on the first try, kill any orphan `bun` processes (Task Manager on Windows, `pkill bun` on macOS/Linux) and try opening Claude Code again.
+You should see `claude-peers` listed without a ✗ Failed-to-connect status. If you see ✗ on the first try, kill the orphan **broker** process — and only that one. The broker is shared by every session on the machine, so **never kill `bun` by name** (`pkill bun` / Task Manager "end all bun") — that would take down other live Reviewer/Worker sessions. Find the specific PID via the broker's port (7899):
+
+- **Windows**: `Get-NetTCPConnection -LocalPort 7899 | Select-Object -ExpandProperty OwningProcess | ForEach-Object { Stop-Process -Id $_ }`
+- **macOS/Linux**: `kill $(lsof -ti :7899)`
+
+Then try opening Claude Code again.
 
 ## 4. Install the claude-multi-session plugin
 
@@ -316,7 +321,9 @@ The `--no-ff` flag preserves a merge commit that marks the session boundary on m
 
 **`claude mcp list` shows `claude-peers ✗ Failed to connect`**
 - Make sure you used the patched fork (step 3). The upstream repo will reproduce this exact symptom on Windows.
-- Kill orphan `bun` processes: Task Manager on Windows, `pkill bun` on macOS/Linux.
+- Kill the orphan broker process **by PID, not by name** — the broker is shared by all sessions, and `pkill bun` would kill other live Reviewer/Worker sessions too. Find it via port 7899:
+  - **Windows**: `Get-NetTCPConnection -LocalPort 7899 | Select-Object -ExpandProperty OwningProcess | ForEach-Object { Stop-Process -Id $_ }`
+  - **macOS/Linux**: `kill $(lsof -ti :7899)`
 - Manually start the broker once and check health:
   - **Windows**: `bun "$HOME\claude-peers-mcp\broker.ts"` then `Invoke-WebRequest http://127.0.0.1:7899/health`
   - **macOS/Linux**: `bun ~/claude-peers-mcp/broker.ts` then `curl -s http://127.0.0.1:7899/health`

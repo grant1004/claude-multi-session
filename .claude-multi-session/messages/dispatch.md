@@ -52,14 +52,16 @@ Confirm via send_message back: "✅ Onboarded, starting Mx.y" — then start. Th
    - `PROGRESS.md` checkbox update (Mx.y `[ ] → [x]`) + 「註」 column with implementation notes
    - **Atomic log file** at `docs/session-logs/YYYY-MM-DD/sessionN/Mx.y-sessionN.md` (use template `.claude-multi-session/log-templates/atomic.md`)
 6. Acceptance criteria 含可執行測試（e.g. `npm test`, `curl ...`）→ 測試必須 pass 才能 commit。
-7. Before committing: `git rebase session/<slug>` to ensure your branch is up to date with the session branch.
+7. Before starting work (while your tree is still clean): `git rebase session/<slug>` to pick up other Workers' merged work. Rebase refuses to run with uncommitted changes — do it first, not at commit time.
 
 If you skip the atomic log or PROGRESS.md update, the review will fail and you'll redo the commit. This is enforced — not optional.
+
+Run `/multi-session:self-check Mx.y` before sending your completion report — it validates file scope, commit message format, the PROGRESS.md checkbox, and atomic log presence automatically.
 
 🤖 Auto-pass criteria (optional, for trivial milestones):
 If all of the following hold, you may skip waiting for manual review:
 - [ ] Build returns 0 error
-- [ ] Changed files match the dispatched scope exactly (`git diff --stat` shows only those files)
+- [ ] Changed files match the dispatched scope (`git diff --stat` shows only those files — plus `PROGRESS.md` and the atomic log under `docs/session-logs/`, which rule 5 requires and are always allowed)
 - [ ] Commit message matches `^Mx.y: ` regex
 - [ ] Atomic log written at the path above
 

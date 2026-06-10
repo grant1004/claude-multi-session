@@ -134,6 +134,58 @@ while IFS= read -r -d '' f; do
   fi
 done < <(find "$TEMPLATES_DIR/log-templates" -name '*.md' -print0)
 
+# ---------- Check 7: atomic.md commits target worker/<id>, not session/<id> (regression guard) ----------
+echo "── Check 7: atomic.md commit target is worker/<id>, not session/<id> (regression guard)"
+
+ROOT_TEMPLATES_DIR="$REPO_ROOT/.claude-multi-session"
+
+for atomic in "$TEMPLATES_DIR/log-templates/atomic.md" "$ROOT_TEMPLATES_DIR/log-templates/atomic.md"; do
+  rel="${atomic#"$REPO_ROOT/"}"
+  if [ ! -f "$atomic" ]; then
+    fail "$rel — file not found"
+    continue
+  fi
+
+  ok=1
+  if grep -qn 'branch: session/' "$atomic"; then
+    fail "$rel — stale 'branch: session/' frontmatter (workers commit to worker/<id>)"
+    ok=0
+  fi
+  if grep -qn 'Committed to `session/<id>`' "$atomic"; then
+    fail "$rel — stale compliance line 'Committed to \`session/<id>\`' (should be worker/<id>)"
+    ok=0
+  fi
+  if ! grep -q 'worker/<id>' "$atomic"; then
+    fail "$rel — missing 'worker/<id>' commit target"
+    ok=0
+  fi
+  [ "$ok" -eq 1 ] && pass "$rel"
+done
+
+# ---------- Check 8: cross-file branch-name consistency (workers commit to worker/<id>) ----------
+echo "── Check 8: worker.md / dispatch.md / atomic.md agree workers commit to worker/<id>"
+
+branch_consistency_files=(
+  "roles/worker.md"
+  "messages/dispatch.md"
+  "log-templates/atomic.md"
+)
+
+for relpath in "${branch_consistency_files[@]}"; do
+  f="$TEMPLATES_DIR/$relpath"
+  rel="${f#"$REPO_ROOT/"}"
+  if [ ! -f "$f" ]; then
+    fail "$rel — file not found"
+    continue
+  fi
+  # Matches both worker/<id> and worker/<your-id> spellings
+  if grep -Eq 'worker/<(your-)?id>' "$f"; then
+    pass "$rel — references worker/<id> commit target"
+  else
+    fail "$rel — no worker/<id> commit-target reference found"
+  fi
+done
+
 # ---------- Summary ----------
 echo ""
 total=$((passes + failures))

@@ -7,13 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-06-10
+
 ### Added
 
 - `/multi-session:upgrade` command — diff live `.claude-multi-session/` against plugin source, apply updates with user confirmation (apply all / review each / cancel)
 - `/multi-session:dispatch` command — Reviewer dispatch helper with automatic file-region conflict detection, "don't touch" list auto-generation, first-dispatch heuristic, and pre-filled dispatch message output
 - `/multi-session:self-check` command — Worker pre-commit validation of auto-pass criteria (file scope, commit message format, PROGRESS.md checkbox, atomic log existence) with pre/post-commit auto-detection
 - `/multi-session:review` command — Reviewer review helper: reads git diff, compares per-criterion against acceptance criteria with evidence linking, generates review verdict message, optional `git merge --ff-only` on pass
-- `tests/validate-templates.sh` — template structure validation script (6 checks, 27 assertions): command frontmatter, init.md copy-list, WPF regression guard, role headings, message code blocks, log-template frontmatter
+- `tests/validate-templates.sh` — template structure validation script (8 checks): command frontmatter, init.md copy-list, WPF regression guard, role headings, message code blocks, log-template frontmatter, atomic.md branch-name regression guard, cross-file `worker/<id>` branch consistency
 - `.github/workflows/validate.yml` — CI workflow running template validation + root-vs-source drift guard on push to main and PRs
 
 ### Changed
@@ -34,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `README.md` scripts path corrected; `CHANGELOG.md` QUICKSTART step count corrected
 - `QUICKSTART.md` §7c duplicate "From there the Reviewer drives" paragraph merged; added `/multi-session:dispatch` mention
 - `dispatch.md` template synced rule 7 (rebase main) from dispatch command; header updated "all six" → "all seven required"
+- Review-fix batch: purged `session/<id>` branch-name residue from templates/commands (workers commit to `worker/<id>`), corrected PROGRESS.md commit flow, aligned reviewer branch convention, fixed CI drift guard dead code (`diff` under `bash -e` never reached the error message), shell syntax fixes, replaced `pkill bun` advice with targeted broker-PID kill in QUICKSTART, completed README command reference
 
 ## [0.2.0] - 2026-05-26
 

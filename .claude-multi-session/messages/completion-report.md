@@ -29,7 +29,7 @@ Copy this block when reporting milestone completion via `send_message`.
 
 🤖 Auto-pass criteria check (if dispatch included):
 - [ ] Build 0 error
-- [ ] Changed files match dispatched scope exactly
+- [ ] Changed files match dispatched scope (PROGRESS.md + atomic log always allowed)
 - [ ] Commit message regex match
 - [ ] Atomic log written
 (If all four ✓: I'll proceed assuming auto-pass; please send fail message if you disagree.)
