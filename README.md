@@ -33,6 +33,20 @@ This scaffolds:
 
 Then start N Claude Code sessions in the same repo, designate one as Reviewer, the rest as Workers (each reads `.claude-multi-session/roles/<role>.md`), and use `claude-peers` MCP `send_message` / `list_peers` to coordinate.
 
+## Commands
+
+| Command | Description |
+|---|---|
+| `/multi-session:init` | Scaffold `.claude-multi-session/` + `docs/` structure in the current project (auto-checks git, offers `git init` if missing) |
+| `/multi-session:audit` | Reviewer audit phase — survey a project and produce PROGRESS.md with milestone candidates + recommended worker count |
+| `/multi-session:roll-call` | Reviewer roll-call — broadcast introduction to all worker peers and collect their acks |
+| `/multi-session:dispatch` | Reviewer dispatch helper — generates a pre-filled dispatch message with automatic file-region conflict detection |
+| `/multi-session:review` | Reviewer review helper — reads git diff, compares against acceptance criteria, generates review verdict message, optionally merges on pass |
+| `/multi-session:self-check` | Worker pre-commit validation — checks auto-pass criteria before sending completion report |
+| `/multi-session:status` | Print a concise status dashboard from PROGRESS.md — current phase, milestone table, counts |
+| `/multi-session:bootstrap` | Manual onboarding ritual (escape hatch — usually not needed; audit primes Reviewer, first dispatch primes Worker) |
+| `/multi-session:upgrade` | Upgrade `.claude-multi-session/` templates to match the current plugin version |
+
 ## Why
 
 A single Claude Code session is bottlenecked by its own context window and reasoning serialization. With `claude-peers-mcp` you can run N sessions on the same repo and have them talk to each other — but without a shared protocol you get race conditions on `PROGRESS.md`, ambiguous task boundaries, dropped review work, and inconsistent log artifacts.
@@ -63,7 +77,7 @@ This plugin codifies a workflow that has been battle-tested on a real WPF projec
 
 ## Dependencies
 
-- [`claude-peers-mcp`](https://github.com/louislva/claude-peers-mcp) — peer discovery + messaging. On Windows, use the patched fork [`grant1004/claude-peers-mcp` branch `feat/desired-peer-id`](https://github.com/grant1004/claude-peers-mcp/tree/feat/desired-peer-id) which adds (a) the [broker auto-spawn fix](https://github.com/louislva/claude-peers-mcp/pull/62) and (b) caller-supplied peer IDs (`CLAUDE_PEERS_PEER_ID` env var read by `server.ts`).
+- [`claude-peers-mcp`](https://github.com/louislva/claude-peers-mcp) — peer discovery + messaging. On **all platforms**, use the patched fork [`grant1004/claude-peers-mcp` branch `feat/desired-peer-id`](https://github.com/grant1004/claude-peers-mcp/tree/feat/desired-peer-id) until both fixes are upstreamed: it adds (a) the [Windows broker auto-spawn fix](https://github.com/louislva/claude-peers-mcp/pull/62) and (b) caller-supplied peer IDs (`CLAUDE_PEERS_PEER_ID` env var read by `server.ts`) — the launcher and roll-call flow depend on (b) everywhere, not just Windows. See [QUICKSTART.md](QUICKSTART.md) §3.
 - Git (commits are the synchronization primitive; Worker → Reviewer handoff is "commit + send_message")
 - Obsidian (optional but recommended) — log templates use wikilink syntax (`[[Mx.y-sessionN]]` etc.). `/multi-session:init` creates `docs/.obsidian/` so `docs/` opens as an Obsidian vault out of the box: graph view shows the milestone/atomic-log/pitfall network, backlinks auto-populate the pitfall "出現紀錄" section, and the four log types (atomic / daily / reviewer-master / pitfall) form a navigable knowledge base.
 

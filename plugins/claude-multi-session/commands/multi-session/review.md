@@ -1,5 +1,5 @@
 ---
-allowed-tools: Read, Bash(git:*), AskUserQuestion, mcp__claude-peers__list_peers, ToolSearch, mcp__codebase-memory-mcp__trace_path, mcp__codebase-memory-mcp__search_graph, mcp__codebase-memory-mcp__get_code_snippet
+allowed-tools: Read, Bash(git:*), Bash(test:*), AskUserQuestion, mcp__claude-peers__list_peers, ToolSearch, mcp__codebase-memory-mcp__trace_path, mcp__codebase-memory-mcp__search_graph, mcp__codebase-memory-mcp__get_code_snippet
 description: Reviewer review helper — reads git diff, compares against acceptance criteria, generates review verdict message, optionally merges on pass
 ---
 
@@ -62,11 +62,13 @@ Run these commands and capture output (using the session branch detected in step
 
 ```bash
 git log <session-branch>..<worker-branch> --stat --oneline
-git diff <session-branch>..<worker-branch>
+git diff <session-branch>...<worker-branch>
 ```
 
+(Three-dot `...` for the diff: it diffs from the merge-base, so the output shows only the Worker's own changes even if the session branch advanced after the Worker branched. Two-dot would mix other Workers' merged work into the diff.)
+
 Also check:
-- **File scope compliance**: compare actually-changed files (from `git diff --name-only <session-branch>..<worker-branch>`) against the expected files list. Flag any unexpected files or missing expected files.
+- **File scope compliance**: compare actually-changed files (from `git diff --name-only <session-branch>...<worker-branch>`) against the expected files list. Flag any unexpected files or missing expected files.
 - **Commit message format**: check that commit messages match `Mx.y: <description>` pattern.
 - **PROGRESS.md updated**: verify the diff includes a change to the milestone's checkbox line.
 - **Atomic log present**: check if `docs/session-logs/*/session*/Mx.y-session*.md` exists in the diff.
@@ -182,9 +184,11 @@ git merge --ff-only <worker-branch>
 
 If `--ff-only` fails, report the error and suggest the Worker rebase: "Ask the Worker to run `git rebase <session-branch>` on their branch, then re-merge."
 
-After merge (or skip), check if **all milestones in PROGRESS.md are now completed** (no unchecked `- [ ]` milestones remain, and `in_progress:` frontmatter is empty or will be after this one). If so, offer finalization:
+After merge (or skip), check if **all milestones in PROGRESS.md are now completed** (no unchecked `- [ ]` milestones remain, and `in_progress:` frontmatter is empty or will be after this one). If so, run the **daily-summary gate** before offering finalization (workflow.md `[Verify logs]` step, mandated by reviewer.md): for each worker, verify `docs/session-logs/<today>/<sessionId>/session-<sessionId>.md` exists (`test -f`). If any are missing, do **not** offer finalization — list the missing files and remind the Reviewer to `send_message` those Workers: "write your daily summary before I close your session." Stop the finalize path there; the Reviewer re-runs this command (or finalizes manually) once the summaries exist.
 
-"All milestones complete. Finalize session — merge `<session-branch>` into main? (`git merge --no-ff`)"
+Only when the gate passes, offer finalization:
+
+"All milestones complete and all daily summaries verified. Finalize session — merge `<session-branch>` into main? (`git merge --no-ff`)"
 - Options: "Yes — finalize now" / "No — I'll finalize later"
 
 If yes:
@@ -200,17 +204,17 @@ After merge (or skip), remind:
 1. send_message the verdict to the Worker (copy the block above)
 2. Update docs/review-logs/<today>.md: add row to "Review pass 一覽" table + add Mx.y-sessionN heading section
 3. Update Worker's atomic log status: review-pending → review-pass
-4. Update PROGRESS.md: move Mx.y from in_progress to completed, update 「現在進度」 line
+4. Update PROGRESS.md: move Mx.y from in_progress to completed, update 「現在進度」 line, then commit on the session branch: `git add PROGRESS.md && git commit -m "review: Mx.y completed"` (Reviewer state updates always live on the session branch, never uncommitted)
 5. Dispatch next milestone to the Worker (use /multi-session:dispatch), or send "Standby"
 ```
 
 If finalization was executed, add:
 
 ```
-📝 Post-finalize actions:
-1. Delete worker branches: `git branch -d worker/<id>` for each worker
-2. Delete session branch: `git branch -d <session-branch>`
-3. Remove worktrees: `git worktree remove ../worker-<id>` for each worker
+📝 Post-finalize actions (in this order — a branch still checked out in a worktree cannot be deleted):
+1. Remove worktrees: `git worktree remove ../worker-<id>` for each worker
+2. Delete worker branches: `git branch -d worker/<id>` for each worker
+3. Delete session branch: `git branch -d <session-branch>`
 ```
 
 ### 10. Stop

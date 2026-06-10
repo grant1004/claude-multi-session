@@ -12,7 +12,7 @@ description: Manual onboarding ritual (escape hatch — usually NOT needed; /mul
 
 ## Context
 
-- Your env-assigned peer ID: !`echo $env:CLAUDE_PEERS_PEER_ID 2>/dev/null || echo "(not set)"`
+- Your env-assigned peer ID: !`echo "${CLAUDE_PEERS_PEER_ID:-(not set)}"`
 - Project root: !`pwd`
 - `.claude-multi-session/` exists: !`test -d .claude-multi-session && echo "yes" || echo "no — run /multi-session:init first in this project"`
 - `PROGRESS.md` exists: !`test -f PROGRESS.md && echo "yes" || echo "no"`

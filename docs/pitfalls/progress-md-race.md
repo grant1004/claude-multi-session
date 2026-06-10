@@ -24,11 +24,11 @@ This is not a bug in git — it's a fundamental property of a shared working tre
 
 ## 修法 / Fix
 
-Each worker gets their own git worktree on a dedicated branch (`session/<id>`). The Reviewer merges completed branches into `main` after review pass.
+Each worker gets their own git worktree on a dedicated branch (`worker/<id>`), branched from the session branch. The Reviewer merges completed branches into the session branch after review pass.
 
 ```
-git worktree add ../worker-sessionA -b session/sessionA main
-git worktree add ../worker-sessionB -b session/sessionB main
+git worktree add ../worker-sessionA -b worker/sessionA session/<slug>
+git worktree add ../worker-sessionB -b worker/sessionB session/<slug>
 ```
 
 (Worktree path convention: `../worker-<id>` — sibling to the main worktree, not nested inside it. Matches `reviewer.md` / `dispatch.md`.)

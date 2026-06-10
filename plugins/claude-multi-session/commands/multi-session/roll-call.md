@@ -1,11 +1,11 @@
 ---
-allowed-tools: mcp__claude-peers__list_peers, mcp__claude-peers__send_message, mcp__claude-peers__set_summary
+allowed-tools: Read, Bash(sleep:*), mcp__claude-peers__list_peers, mcp__claude-peers__send_message, mcp__claude-peers__set_summary
 description: Reviewer roll-call — broadcast introduction to all worker peers and collect their acks
 ---
 
 ## Context
 
-- Your env-assigned peer ID: !`echo $env:CLAUDE_PEERS_PEER_ID 2>/dev/null || echo "(not set — are you launched via claude-peers?)"`
+- Your env-assigned peer ID: !`echo "${CLAUDE_PEERS_PEER_ID:-(not set — are you launched via claude-peers?)}"`
 - Project root: !`pwd`
 - `PROGRESS.md` exists: !`test -f PROGRESS.md && echo "yes" || echo "no (run /multi-session:audit first)"`
 
@@ -38,7 +38,7 @@ If 0 peers found: tell the user no workers are visible yet, suggest they open mo
 
 ### 4. Broadcast introduction to each peer
 
-For every peer (excluding yourself), `send_message`:
+Read `PROGRESS.md` first to fill in the milestone count, the milestone ID range, and the recommended worker count. Then, for every peer (excluding yourself), `send_message`:
 
 ```
 👋 Roll-call — I'm the Reviewer for <project name>.
@@ -80,6 +80,6 @@ The Reviewer dispatches via `/multi-session:dispatch`, which auto-generates the 
 
 ## Behavior rules
 
-- Use only the claude-peers MCP tools listed in `allowed-tools`. Do not start writing code, editing files, or doing audit work — those are separate commands.
+- Stick to the tools listed in `allowed-tools`: `Read` is for pulling milestone/worker counts out of `PROGRESS.md`, `sleep` is for the ack wait window, the rest are claude-peers MCP tools. Do not start writing code, editing files, or doing audit work — those are separate commands.
 - If a Worker's ack contradicts the audit (e.g. "I want M1.1 but I'm already in another repo"), surface this to the user before dispatching.
 - If a peer's `summary` field still looks like an auto-generated description from `claude-peers-mcp` (not the human-readable role name expected via `CLAUDE_PEERS_PEER_ID`), call this out — the worker's launcher may not have set the env var correctly. Suggest they relaunch with `claude-peers -id <name>`.

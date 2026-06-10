@@ -16,8 +16,7 @@ jobs:
 
       - name: Check root templates match plugin source
         run: |
-          diff -r .claude-multi-session/ plugins/claude-multi-session/templates/.claude-multi-session/
-          if [ $? -ne 0 ]; then
+          if ! diff -r .claude-multi-session/ plugins/claude-multi-session/templates/.claude-multi-session/; then
             echo "::error::Root templates (.claude-multi-session/) have drifted from plugin source (plugins/claude-multi-session/templates/.claude-multi-session/). Re-sync them."
             exit 1
           fi

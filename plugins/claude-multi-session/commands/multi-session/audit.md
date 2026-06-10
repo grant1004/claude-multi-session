@@ -143,6 +143,7 @@ audit phase complete — awaiting user to select milestones for dispatch.
 ## Milestones
 
 ### M1.1 — <description>
+- [ ] <!-- sessionId --> 「註」
 - **Expected files**: `<path1>`, `<path2>`
 - **Acceptance**:
   - <criterion 1 — include test command inline if verifiable>
@@ -173,14 +174,22 @@ audit phase complete — awaiting user to select milestones for dispatch.
 (Empty at audit time; Reviewer appends as decisions are made during dispatch.)
 ```
 
-### 8. Create session branch
+**Checkbox line convention (required, every milestone):** the first line under each `### Mx.y` heading is the machine-readable state line:
 
-After writing PROGRESS.md, create the session branch that Workers will branch from:
+- Audit writes it unchecked with a placeholder comment: `- [ ] <!-- sessionId --> 「註」`
+- On completion the Worker flips `[ ] → [x]`, replaces `sessionId` with their actual session ID, and appends implementation notes after 「註」 — e.g. `- [x] <!-- sessionA --> 「註」 Used three-dot diff; structure unchanged.`
 
-1. **Check for existing session branch**: `git branch --list 'session/*'`. If one already exists (catchup/resume mode), skip creation and note the existing branch name for the report.
+`/multi-session:dispatch`, `/multi-session:status`, and `/multi-session:self-check` all parse this line. A milestone section without it is invisible to the tooling — do not omit it.
+
+### 8. Create session branch + commit PROGRESS.md
+
+After writing PROGRESS.md, create the session branch that Workers will branch from, and commit PROGRESS.md onto it:
+
+1. **Check for existing session branch**: `git branch --list 'session/*'`. If one already exists (catchup/resume mode), `git checkout` it instead of creating a new one, and note the existing branch name for the report. Then continue with step 4.
 2. **Derive slug**: Use the project basename or the user's stated goal from Grill Q1 to build a short slug (lowercase, hyphens, no spaces). Example: `session/2026-05-27-add-auth`.
 3. **Create branch**: `git checkout -b session/<YYYY-MM-DD>-<slug> main`
-4. **Return to main**: `git checkout main` (audit stays on main; Workers will branch from the session branch later).
+4. **Commit PROGRESS.md to the session branch**: `git add PROGRESS.md && git commit -m "audit: PROGRESS.md (<N> milestones)"`. Worker worktrees are clean checkouts branched from this branch — without this commit they would have no PROGRESS.md. This commit lands on the session branch only; `main` stays untouched.
+5. **Stay on the session branch** — do **not** checkout main. The Reviewer remains on `session/<slug>` for the rest of the run and commits every subsequent PROGRESS.md state update (`in_progress:` / `completed:` frontmatter, decision changelog) here. `main` receives nothing until finalize.
 
 The session branch name will be included in the report (§9) so the Reviewer can reference it when creating worktrees.
 
@@ -189,7 +198,7 @@ The session branch name will be included in the report (§9) so the Reviewer can
 Print a summary to the user:
 - Path to the produced `PROGRESS.md`
 - Milestone count + recommended worker count
-- **Session branch**: the name of the created (or existing) session branch
+- **Session branch**: the name of the created (or existing) session branch — note that you are now checked out on it and will stay there
 - Top 1-2 "待用戶決定" items (if any)
 - Suggested next action (e.g. "Open N more terminals, run `claude-peers -id sessionA` etc., then come back and tell me which milestones to dispatch.")
 
