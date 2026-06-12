@@ -1,6 +1,8 @@
 # Daily summary template (one per Worker per day)
 
-Path: `docs/session-logs/YYYY-MM-DD/sessionN/session-N.md`
+Path: `docs/session-logs/YYYY-MM-DD/<id>/session-<id>.md` (e.g. `sessionA/session-sessionA.md`)
+
+The Worker writes this in their own worktree and **commits it to their `worker/<id>` branch** (docs-only commit — the explicit exception to single-commit-per-milestone). It reaches the session branch via the Reviewer's normal review merge; the Reviewer gates worktree cleanup and finalize on it existing there.
 
 This is a **handoff package**: the next session (this same Worker resurrected, or a different Worker picking up this area) reads only this file to get into the state of play, then drills into atomic logs as needed.
 

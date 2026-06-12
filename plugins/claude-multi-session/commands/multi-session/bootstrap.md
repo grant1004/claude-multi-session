@@ -91,7 +91,7 @@ Remember:
   - Stay strictly inside the dispatched file scope
   - Build 0 error before commit
   - Write atomic log to docs/session-logs/<date>/<your-id>/Mx.y-<your-id>.md before reporting completion
-  - At end of day write daily summary docs/session-logs/<date>/<your-id>/session-<your-id>.md
+  - At end of day write daily summary docs/session-logs/<date>/<your-id>/session-<your-id>.md and commit it to your worker/<id> branch (docs-only commit), then notify Reviewer to merge
 ```
 
 ### 6. Stop

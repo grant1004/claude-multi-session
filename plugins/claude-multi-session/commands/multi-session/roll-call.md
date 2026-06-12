@@ -1,5 +1,5 @@
 ---
-allowed-tools: Read, Bash(sleep:*), mcp__claude-peers__list_peers, mcp__claude-peers__send_message, mcp__claude-peers__set_summary
+allowed-tools: Read, Bash(echo:*), Bash(pwd), Bash(test:*), mcp__claude-peers__list_peers, mcp__claude-peers__send_message, mcp__claude-peers__set_summary, mcp__claude-peers__check_messages
 description: Reviewer roll-call — broadcast introduction to all worker peers and collect their acks
 ---
 
@@ -58,7 +58,7 @@ Send sequentially (not in a single batch) so each Worker gets a unique addressed
 
 ### 5. Collect acks
 
-Wait for inbound `<channel source="claude-peers" ...>` messages from each worker. Each Worker's reply should arrive within ~30 seconds (subject to broker push delay).
+Acks arrive as inbound `<channel source="claude-peers" ...>` messages, but broker push delivery can lag — and you cannot `sleep` to wait (the harness blocks foreground sleep). Instead, **poll**: call `check_messages` up to 3 times, doing something useful between polls (e.g. re-read `PROGRESS.md` to prep the milestone→worker mapping for the upcoming dispatch).
 
 Build a roster table as acks come in:
 
@@ -68,9 +68,9 @@ Build a roster table as acks come in:
 | sessionB | (unchanged from generated default) | ⏳ pending | — |
 | sessionC | "Worker — awaiting dispatch on cs2-demo-service" | ✅ 14:32:18 | no preference |
 
-After ~60 seconds, print the roster + status:
+After the polling rounds, print the roster + status:
 - All peers acked → ready to dispatch
-- Some peers pending → name them, suggest user check those terminals are alive (or re-launch with `claude-peers -id <name>`)
+- Some peers still pending after 3 `check_messages` polls → name them explicitly and stop. Let the **user** decide what to do: call `check_messages` again later, check whether those terminals are alive, or re-launch the missing worker with `claude-peers -id <name>`. Do not dispatch to a worker that never acked without the user's explicit go-ahead.
 
 ### 6. Stop
 
@@ -80,6 +80,6 @@ The Reviewer dispatches via `/multi-session:dispatch`, which auto-generates the 
 
 ## Behavior rules
 
-- Stick to the tools listed in `allowed-tools`: `Read` is for pulling milestone/worker counts out of `PROGRESS.md`, `sleep` is for the ack wait window, the rest are claude-peers MCP tools. Do not start writing code, editing files, or doing audit work — those are separate commands.
+- Stick to the tools listed in `allowed-tools`: `Read` is for pulling milestone/worker counts out of `PROGRESS.md`, `check_messages` is for polling acks during the wait window (never `sleep` — the harness blocks it), and the narrow `Bash` allowances (`echo`/`pwd`/`test`) exist only so the Context lines above can render. Do not start writing code, editing files, or doing audit work — those are separate commands.
 - If a Worker's ack contradicts the audit (e.g. "I want M1.1 but I'm already in another repo"), surface this to the user before dispatching.
 - If a peer's `summary` field still looks like an auto-generated description from `claude-peers-mcp` (not the human-readable role name expected via `CLAUDE_PEERS_PEER_ID`), call this out — the worker's launcher may not have set the env var correctly. Suggest they relaunch with `claude-peers -id <name>`.

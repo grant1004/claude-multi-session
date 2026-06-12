@@ -12,15 +12,15 @@ main ─────────────────────────
   └─ session/<YYYY-MM-DD>-<slug> ──●──●──●──●───────┘
        │         │         │
        ├─ worker/A ──●──●  │
-       │  (--ff-only) ↑    │
+       │  (review merge) ↑ │
        ├─ worker/B ──●─────┘
-       │  (--ff-only) ↑
+       │  (review merge) ↑
        └─ worker/C ──●
-          (--ff-only) ↑
+          (review merge) ↑
 ```
 
 - **`main`**: untouched during the entire multi-session run. No direct commits.
-- **`session/<YYYY-MM-DD>-<slug>`**: created by the Reviewer (via audit) from `main`. The Reviewer stays checked out on this branch for the whole run — `PROGRESS.md` and every state update to it (`in_progress:` / `completed:` frontmatter, 「現在進度」 line, decision changelog) is committed here, never left uncommitted and never committed on `main`. All Worker milestones accumulate here via `--ff-only` merges. Merged back to `main` with `--no-ff` when the session concludes.
+- **`session/<YYYY-MM-DD>-<slug>`**: created by the Reviewer (via audit) from `main`. The Reviewer stays checked out on this branch for the whole run — `PROGRESS.md` and every state update to it (`in_progress:` / `completed:` frontmatter, 「現在進度」 line, decision changelog) is committed here, never left uncommitted and never committed on `main`. All Worker milestones accumulate here via review merges (hybrid: `--ff-only` fast path, regular-merge fallback — see "Review + merge"). Merged back to `main` with `--no-ff` when the session concludes.
 - **`worker/<id>`**: one per Worker, branched from the session branch. Workers commit here; Reviewer merges to session branch after review pass.
 
 ## Roles at a glance
@@ -63,6 +63,9 @@ Full job descriptions: `roles/reviewer.md`, `roles/worker.md`, `roles/project-ma
                            │
 [Review]               Reviewer reads `git log session/<slug>..worker/<id> --stat` + `git diff`
                        → pass: git checkout session/<slug> && git merge --ff-only worker/<id>
+                         (ff-only fails because session branch advanced? fall back to
+                          git merge --no-edit worker/<id> — see "Review + merge" for why this
+                          is safe; only a real textual conflict bounces back to the worker)
                        → fail: send_message with fail reason, worker fixes on same branch
                            │
 [Pre-next rebase]      worker runs `git rebase session/<slug>` to pick up merged work
@@ -71,19 +74,35 @@ Full job descriptions: `roles/reviewer.md`, `roles/worker.md`, `roles/project-ma
                        ... loop ...
                            │
 [Wrap up]              all milestones done → Reviewer sends "write daily summary" to each Worker
+                       each Worker writes session-N.md AND commits it to worker/<id>
+                       (docs-only commit — explicit exception to single-commit-per-milestone;
+                        it reaches the session branch via the normal review merge)
                        Reviewer writes review-logs/YYYY-MM-DD.md + updates PROGRESS.md
                            │
-[Verify logs]          Reviewer checks: does session-N.md exist for each Worker?
-                       → yes: proceed to cleanup
-                       → no: send_message Worker "missing daily summary, write it before I close your session"
-                       (GATE: do NOT proceed to cleanup until all daily summaries exist)
+[Verify logs]          GATE — checked in the Reviewer's session-branch checkout:
+                       for each Worker that completed milestones this session, a daily summary
+                       matching docs/session-logs/*/<sessionId>/session-*.md must exist
+                       (glob across dates — do NOT hardcode today; a session can span midnight.
+                        Match the session-*.md filename, not just any file in the directory —
+                        the atomic logs Mx.y-<sessionId>.md live there too and would
+                        false-positive a bare directory glob)
+                       → yes: proceed to final state commit + finalize
+                       → no: send_message Worker "commit your daily summary before I close
+                         your session", then do one more review merge to bring it in
+                       (do NOT proceed to finalize until all daily summaries are on the
+                        session branch)
                            │
-[Cleanup]              git worktree remove ../worker-<id> && git branch -d worker/<id>
-                       (Reviewer runs for each Worker after session close)
+[Final state commit]   Reviewer commits the last "review: Mx.y completed" PROGRESS.md update
+                       to the session branch BEFORE the finalize merge — main must receive
+                       the complete state so the session branch can be deleted cleanly
                            │
 [Finalize]             git checkout main && git merge --no-ff session/<slug>
                        (user confirms — creates merge commit preserving session history)
-                       git branch -d session/<slug>
+                           │
+[Cleanup]              post-finalize, only after main has everything:
+                       git worktree remove ../worker-<id> && git branch -d worker/<id>
+                       (for each Worker — worktree first; a branch still checked out in a
+                        worktree cannot be deleted), then git branch -d session/<slug>
 ```
 
 ## File-region partitioning rule
@@ -125,35 +144,50 @@ The Reviewer includes the worktree path in the first dispatch message so the Wor
 2. **Work + commit:** Write code, build, commit to `worker/<id>`. Commits never go directly to the session branch or `main`.
 3. **Completion report:** `send_message` Reviewer with commit hash.
 
-### Review + merge (Reviewer, per milestone)
+### Review + merge (Reviewer, per milestone) — hybrid strategy
 
 ```bash
 git checkout session/<slug>
-git merge --ff-only worker/<id>
+git merge --ff-only worker/<id>      # fast path: keeps history linear when possible
+# if ff-only fails because the session branch advanced (Reviewer state commits):
+git merge --no-edit worker/<id>      # fallback: regular merge
 ```
 
-`--ff-only` enforces linear history on the session branch — if the merge cannot fast-forward (Worker forgot to rebase), it fails loudly rather than creating a merge commit. Reviewer asks Worker to rebase and re-report.
+Try `--ff-only` first — when the session branch hasn't moved since the Worker branched/rebased, the merge fast-forwards and history stays linear. It will routinely fail once the Reviewer starts committing `PROGRESS.md` state updates to the session branch between merges; that is expected, not an error. Fall back to a regular `git merge --no-edit`. This is safe because `PROGRESS.md` write-regions are partitioned (Reviewer: frontmatter + 「現在進度」; Worker: own checkbox + 「註」), so the textual merge auto-resolves.
 
-### Cleanup (Reviewer, after session close)
+Only if a **real textual conflict** occurs does the Reviewer abort the merge and ask the Worker to `git rebase session/<slug>` and re-notify. The Reviewer cannot rebase `worker/<id>` themselves — that branch is checked out in the Worker's worktree, and git refuses to rebase a branch checked out elsewhere. Rebasing is always the Worker's job.
+
+### Daily-summary protocol (Worker writes + commits; Reviewer gates)
+
+The Worker writes the daily summary (`docs/session-logs/YYYY-MM-DD/sessionN/session-N.md`) in their own worktree **and commits it to their `worker/<id>` branch** — a docs-only commit, the explicit exception to single-commit-per-milestone. It reaches the session branch via the normal review merge.
+
+The gate runs in the **Reviewer's session-branch checkout**: for each Worker that completed milestones this session, a daily summary file matching `docs/session-logs/*/<sessionId>/session-*.md` must exist — glob across dates, do NOT hardcode today's date (a session can span midnight, and the summary may have been started on an earlier date). The glob must target the `session-*.md` filename, not just any file in the directory — the atomic logs (`Mx.y-<sessionId>.md`) live in the same directory and would satisfy a bare directory glob even when the summary was never committed. If missing, the Reviewer asks that Worker to commit it and does one more review merge before finalize.
+
+### Finalize (Reviewer, after all milestones + daily-summary gate)
 
 ```bash
-git worktree remove ../worker-<id>
-git branch -d worker/<id>
-```
+# 1. Final state commit FIRST — session branch must carry the complete state
+git add PROGRESS.md docs/review-logs/
+git commit -m "review: Mx.y completed"   # the last review-state commit, if not already made
 
-Use `git worktree list` to audit for leftover worktrees from crashed sessions. Worker branches are deleted after cleanup; the session branch remains until finalize.
-
-### Finalize (Reviewer, after all milestones)
-
-```bash
+# 2. Then the finalize merge
 git checkout main
 git merge --no-ff session/<slug>
-git branch -d session/<slug>
 ```
+
+Order matters: the final `review: Mx.y completed` `PROGRESS.md` commit goes to the session branch **before** the finalize merge, so `main` receives the complete state and the session branch can be deleted cleanly afterwards (nothing unmerged is lost).
 
 `--no-ff` creates a merge commit that preserves the session's commit history as a group. The user must confirm before this step — it is the only point where `main` is modified during the entire multi-session workflow.
 
-After finalize, the session branch is deleted. All milestone commits are reachable from `main` via the merge commit.
+### Cleanup (Reviewer, post-finalize)
+
+```bash
+git worktree remove ../worker-<id>   # for each Worker — worktree first
+git branch -d worker/<id>            # then its branch
+git branch -d session/<slug>         # last: the session branch
+```
+
+Run only after the finalize merge — `main` must already have everything — and only once the daily-summary gate above has passed (once a worktree is gone, the Worker can no longer commit the summary). Within cleanup the order matters too: a branch still checked out in a worktree cannot be deleted, so remove each worktree before deleting its `worker/<id>` branch. All branches delete cleanly with `-d` because nothing is left unmerged; every milestone commit remains reachable from `main` via the `--no-ff` merge commit. Use `git worktree list` to audit for leftover worktrees from crashed sessions.
 
 ## Design-decision skip-list
 
@@ -191,7 +225,7 @@ With worktree isolation, each Worker edits `PROGRESS.md` in their own worktree �
 - **Worker checkbox + 「註」** — each Worker only edits the row(s) for their own milestone. The dispatch message must make ownership clear.
 - **Skip-list / Decision changelog** — Reviewer-only.
 
-The Reviewer's `git merge --ff-only` integrates each Worker's `PROGRESS.md` edits into the session branch one at a time, so conflicts surface at merge time (fixable) rather than silently corrupting data.
+The Reviewer's review merge (ff-only fast path, regular-merge fallback) integrates each Worker's `PROGRESS.md` edits into the session branch one at a time. The region partition above is what makes the regular-merge fallback safe: Reviewer and Worker never edit the same lines, so the textual merge auto-resolves, and any real conflict that does surface at merge time is fixable rather than silently corrupting data.
 
 **Milestone checkbox line (machine-readable state).** The first line under each `### Mx.y` heading in `PROGRESS.md` is:
 

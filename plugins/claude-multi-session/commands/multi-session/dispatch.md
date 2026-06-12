@@ -1,5 +1,5 @@
 ---
-allowed-tools: Read, Bash(git:*), AskUserQuestion, mcp__claude-peers__list_peers, ToolSearch, mcp__codebase-memory-mcp__search_graph, mcp__codebase-memory-mcp__trace_path, mcp__codebase-memory-mcp__get_architecture
+allowed-tools: Read, Bash(git:*), AskUserQuestion, mcp__claude-peers__list_peers, ToolSearch, mcp__codebase-memory-mcp__search_graph, mcp__codebase-memory-mcp__get_architecture
 description: Reviewer dispatch helper — generates a pre-filled dispatch message with automatic file-region conflict detection
 ---
 
@@ -7,7 +7,7 @@ description: Reviewer dispatch helper — generates a pre-filled dispatch messag
 
 - Project root: !`pwd`
 - `PROGRESS.md` exists: !`test -f PROGRESS.md && echo "yes" || echo "no (run /multi-session:audit first)"`
-- Session branch: !`git branch --list 'session/*' | head -1 | tr -d ' ' || echo "(none)"`
+- Session branch: !`git for-each-ref --format='%(refname:short)' refs/heads/session/ | head -1` (empty output = no session branch exists — step 1 handles this)
 - Worktree list: !`git worktree list 2>/dev/null || echo "(not a git repo)"`
 
 ## Your task
@@ -19,7 +19,7 @@ You are the **Reviewer** preparing a dispatch message for a Worker. This command
 ### 1. Pre-flight checks
 
 - If `PROGRESS.md` doesn't exist, tell the user to run `/multi-session:audit` first. Stop.
-- Detect the session branch: run `git branch --list 'session/*'`. If exactly one match, use it as `session/<slug>` for all subsequent steps. If zero matches, warn "no session branch found — create one with `git checkout -b session/<YYYY-MM-DD>-<slug> main`" and stop. If multiple matches, ask the Reviewer which one to use via `AskUserQuestion`.
+- Detect the session branch: run `git for-each-ref --format='%(refname:short)' refs/heads/session/` (clean branch names, no `*` checked-out marker). If exactly one match, use it as `session/<slug>` for all subsequent steps. If zero matches, warn "no session branch found — create one with `git checkout -b session/<YYYY-MM-DD>-<slug> main`" and stop. If multiple matches, ask the Reviewer which one to use via `AskUserQuestion`.
 - Read `PROGRESS.md` in full before proceeding.
 
 ### 2. Load codebase-memory tools (two-tier)
@@ -27,7 +27,6 @@ You are the **Reviewer** preparing a dispatch message for a Worker. This command
 Try to load codebase-memory tools via `ToolSearch`:
 - `mcp__codebase-memory-mcp__get_architecture`
 - `mcp__codebase-memory-mcp__search_graph`
-- `mcp__codebase-memory-mcp__trace_path`
 
 If ToolSearch returns the tools successfully, set `codebase_memory_available = true` for later steps. If ToolSearch returns nothing or the tools error on first use, set `codebase_memory_available = false` and proceed — all subsequent steps that use codebase-memory have fallback behavior.
 
@@ -101,7 +100,7 @@ Compare the chosen milestone's expected files against **all in-flight milestones
 
 If `codebase_memory_available`:
 
-For each file in the milestone's expected files list, call `trace_path(function_name=<file>, mode="calls")` to discover callers and importers outside the milestone's scope. Compare these against in-flight milestones' file sets.
+For each file in the milestone's expected files list, call `search_graph(file_pattern=<file>, include_connected=true)` to discover the entities defined in that file plus their callers and importers outside the milestone's scope. (If `file_pattern` returns nothing — e.g. path separator or casing mismatch — retry with `name_pattern` set to a regex built from the file's basename.) Compare the connected files against in-flight milestones' file sets.
 
 If hidden dependencies are found (a file not in the milestone's expected list imports or calls into a file that IS in scope, and that external file is held by another in-flight milestone):
 

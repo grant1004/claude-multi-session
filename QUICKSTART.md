@@ -100,8 +100,8 @@ claude mcp list
 
 You should see `claude-peers` listed without a ✗ Failed-to-connect status. If you see ✗ on the first try, kill the orphan **broker** process — and only that one. The broker is shared by every session on the machine, so **never kill `bun` by name** (`pkill bun` / Task Manager "end all bun") — that would take down other live Reviewer/Worker sessions. Find the specific PID via the broker's port (7899):
 
-- **Windows**: `Get-NetTCPConnection -LocalPort 7899 | Select-Object -ExpandProperty OwningProcess | ForEach-Object { Stop-Process -Id $_ }`
-- **macOS/Linux**: `kill $(lsof -ti :7899)`
+- **Windows**: `Get-NetTCPConnection -LocalPort 7899 | Select-Object -ExpandProperty OwningProcess | Sort-Object -Unique | ForEach-Object { Stop-Process -Id $_ }`
+- **macOS/Linux**: `kill $(lsof -ti TCP:7899 -sTCP:LISTEN)` (the `-sTCP:LISTEN` filter matters — a bare `lsof -ti :7899` also matches clients *connected* to the broker, i.e. your live sessions)
 
 Then try opening Claude Code again.
 
@@ -279,7 +279,7 @@ Inside Claude Code:
 /multi-session:audit
 ```
 
-This (a) primes the Reviewer with role context, (b) walks the project, (c) produces `PROGRESS.md` with milestone candidates + a recommended worker count, and (d) creates a **session branch** (`session/<YYYY-MM-DD>-<slug>`) from main. All multi-session work happens on this session branch — main stays untouched until finalization. Review the output and decide how many workers to spin up.
+This (a) primes the Reviewer with role context, (b) walks the project, (c) produces `PROGRESS.md` with milestone candidates + a recommended worker count, and (d) creates a **session branch** (`session/<YYYY-MM-DD>-<slug>`) from main, commits `PROGRESS.md` to it, and leaves the Reviewer checked out on that branch (the Reviewer stays there for the whole session). All multi-session work happens on this session branch — main stays untouched until finalization. Review the output and decide how many workers to spin up.
 
 ### 7b. Worker terminals (one per parallel worker)
 
@@ -304,7 +304,7 @@ No manual file reads needed — the Reviewer's first dispatch will include the o
 
 This broadcasts an introduction to each worker peer, collects acks, and prints a roster. After the roster is complete, decide which milestones go to which worker (based on the audit's parallelism analysis) and dispatch each via `send_message`. Use `/multi-session:dispatch` to auto-generate the dispatch message with file-region conflict checks and "don't touch" lists — review and edit the generated message before sending. Include the first-dispatch pre-block for each worker on their first task.
 
-From there the Reviewer drives: dispatch → Worker executes on `worker/<id>` branch → Worker `send_message` completion-report → Reviewer reviews via `git log --stat` + `git diff` → pass: merge `worker/<id>` into session branch (`--ff-only`) → next dispatch. Workers rebase on the session branch (not main) before each milestone.
+From there the Reviewer drives: dispatch → Worker executes on `worker/<id>` branch → Worker `send_message` completion-report → Reviewer reviews via `git log --stat` + `git diff` → pass: merge `worker/<id>` into session branch (`--ff-only` fast path, regular merge fallback) → next dispatch. Workers rebase on the session branch (not main) before each milestone.
 
 ### 7d. Finalize — merge session to main
 
@@ -322,8 +322,8 @@ The `--no-ff` flag preserves a merge commit that marks the session boundary on m
 **`claude mcp list` shows `claude-peers ✗ Failed to connect`**
 - Make sure you used the patched fork (step 3). The upstream repo will reproduce this exact symptom on Windows.
 - Kill the orphan broker process **by PID, not by name** — the broker is shared by all sessions, and `pkill bun` would kill other live Reviewer/Worker sessions too. Find it via port 7899:
-  - **Windows**: `Get-NetTCPConnection -LocalPort 7899 | Select-Object -ExpandProperty OwningProcess | ForEach-Object { Stop-Process -Id $_ }`
-  - **macOS/Linux**: `kill $(lsof -ti :7899)`
+  - **Windows**: `Get-NetTCPConnection -LocalPort 7899 | Select-Object -ExpandProperty OwningProcess | Sort-Object -Unique | ForEach-Object { Stop-Process -Id $_ }`
+  - **macOS/Linux**: `kill $(lsof -ti TCP:7899 -sTCP:LISTEN)` (the `-sTCP:LISTEN` filter matters — a bare `lsof -ti :7899` also matches clients *connected* to the broker, i.e. your live sessions)
 - Manually start the broker once and check health:
   - **Windows**: `bun "$HOME\claude-peers-mcp\broker.ts"` then `Invoke-WebRequest http://127.0.0.1:7899/health`
   - **macOS/Linux**: `bun ~/claude-peers-mcp/broker.ts` then `curl -s http://127.0.0.1:7899/health`
