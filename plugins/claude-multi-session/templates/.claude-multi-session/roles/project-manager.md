@@ -14,7 +14,7 @@ Trigger any of:
 
 - ✅ **User interface.** PM talks to the human user; Reviewer talks only to Workers. PM relays user decisions down, status up.
 - ✅ **Design-decision deferrals.** When Reviewer escalates a `flag_spec_issue` requiring user input, PM holds the question until user responds, instead of stalling all Workers.
-- ✅ **Skip-list maintenance.** PM owns updates to `PROGRESS.md` decision changelog (Reviewer-only otherwise).
+- ✅ **Skip / decision maintenance.** PM owns updates to `PROGRESS.md` decision changelog and milestone `status: skipped` flips (Reviewer-only otherwise).
 - ✅ **Cross-day report.** End-of-day report to user: milestones passed today, blockers, what's queued for tomorrow.
 - ✅ **Reviewer-Worker dispute arbitration.** Rare — but if Worker disagrees with Reviewer's failure, PM is the tiebreaker (Reviewer does not have veto on a Worker's appeal).
 

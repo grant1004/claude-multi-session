@@ -18,14 +18,15 @@ If `PROGRESS.md` does not exist, tell the user to run `/multi-session:audit` fir
 
 ### 2. Read and parse
 
-Read `PROGRESS.md` in full. Extract:
+Read `PROGRESS.md` in full. First detect the format:
+
+- **v0.4**: frontmatter contains the `format: msflow-yaml/0.4` marker → parse each `### Mx.y` section's fenced `yaml` block: `status:` (todo / in_progress / blocked / done / skipped) and `assignee:`.
+- **Legacy (no marker)**: fall back to the old parsing rules — checkbox `[x]` = completed, `[ ]` = remaining, `in_progress:` / `skipped:` frontmatter lists, session from the `<!-- sessionId -->` comment. Print at the top of the output: `⚠️ legacy 格式 — 跑 /multi-session:upgrade 轉換成 v0.4`.
+
+Then extract:
 
 - **Phase**: from the `## 現在進度` line (e.g. "audit phase complete", "dispatching", "wrap-up")
-- **Skip list**: from YAML frontmatter `skipped:` array
-- **Milestones**: each `### Mx.y` section — parse:
-  - ID and description from the heading
-  - Status: `[x]` = completed, `[ ]` = remaining. If `in_progress:` frontmatter lists the ID, mark as in-progress.
-  - Assigned session: extract from `<!-- sessionId -->` comment or 「註」 text if present
+- **Milestones**: each `### Mx.y` section — ID and description from the heading; status and assigned session as above
 - **Decision changelog**: note count of entries (don't dump them)
 
 ### 3. Print dashboard
@@ -45,18 +46,20 @@ Milestones:
   M3.1   Add bash/zsh launcher script                         🔄       20c59hcc
   ...
 
-Counts: N completed · N in-progress · N remaining · N skipped
+Counts: N done · N in_progress · N todo · N blocked · N skipped
 Decisions logged: N
 
 Skipped: (none)
 ```
 
 Rules for the status column:
-- `✅` — checkbox is `[x]`
-- `🔄` — listed in `in_progress:` frontmatter
-- `⬜` — checkbox is `[ ]` and not in `in_progress:`
+- `✅` — `status: done`
+- `🔄` — `status: in_progress`
+- `⬜` — `status: todo`
+- `⛔` — `status: blocked`
+- `⏭️` — `status: skipped`
 
-If the skip list is non-empty, list the skipped IDs. Otherwise print `(none)`.
+The Session column shows each milestone's `assignee:` (`—` if null). If any milestones have `status: skipped`, list their IDs on the Skipped line. Otherwise print `(none)`.
 
 ### 4. Stop
 

@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "claude-multi-session",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "description": "Multi-session parallel coding workflow over claude-peers MCP. /multi-session:init scaffolds a project with .claude-multi-session/ role definitions, message templates, and log templates. Bundles a PowerShell launcher (claude-peers -id <name>).",
       "author": {
         "name": "grant1004",

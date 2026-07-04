@@ -62,7 +62,7 @@ milestones-accepted-by-user: [Mu.v]
 
 ## 📊 當日狀態 / Day's state
 
-- `PROGRESS.md` 現在進度: M1 ~ M10 全 `[x]`, 剩 M11
+- `PROGRESS.md` 現在進度: M1 ~ M10 全 `status: done`, 剩 M11
 - 設計決策變更紀錄 / Decision changelog: sessionA appended "M9 fully revived after defer"
 - 卡關紀錄 / Blocker log: (none new today)
 - **新增踩坑庫條目 / New pitfall entries added today**: [[env-var-shadow]] (created by sessionA)

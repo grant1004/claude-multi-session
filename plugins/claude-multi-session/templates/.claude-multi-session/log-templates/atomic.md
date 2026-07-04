@@ -47,7 +47,7 @@ If no pitfalls, write "None for this milestone." Don't omit the section.
 - Commit message format ✓
 - Committed to `worker/<id>` branch (not the session branch or main) ✓
 - Didn't touch <other sessions' regions> ✓
-- PROGRESS.md `Mx.y [x]` ✓
+- PROGRESS.md `Mx.y status: done` + 「註」 ✓
 ```
 
 ## Frontmatter fields
@@ -60,5 +60,5 @@ If no pitfalls, write "None for this milestone." Don't omit the section.
 ## Anti-patterns
 
 - Don't paste the entire `git diff` here; that's what `git show <commit>` is for.
-- Don't repeat what `PROGRESS.md` 「註」 column already says.
+- Don't repeat what the milestone's 「- **註**:」 line in `PROGRESS.md` already says.
 - Don't write a "weather report" tone ("today I worked on..."). Be terse, structural.

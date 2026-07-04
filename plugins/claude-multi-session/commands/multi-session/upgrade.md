@@ -1,5 +1,5 @@
 ---
-allowed-tools: Read, Bash(diff:*), Bash(ls:*), Bash(test:*), Bash(cp:*), Write, Edit, AskUserQuestion
+allowed-tools: Read, Bash(diff:*), Bash(ls:*), Bash(test:*), Bash(cp:*), Bash(grep:*), Bash(git log:*), Write, Edit, AskUserQuestion
 description: Upgrade .claude-multi-session/ templates to match the current plugin version
 ---
 
@@ -9,6 +9,7 @@ description: Upgrade .claude-multi-session/ templates to match the current plugi
 - Project root: !`pwd`
 - `.claude-multi-session/` exists: !`test -d .claude-multi-session && echo "yes" || echo "no"`
 - Source template dir exists: !`test -d "${CLAUDE_PLUGIN_ROOT}/templates/.claude-multi-session" && echo "yes" || echo "no"`
+- `PROGRESS.md` format: !`test -f PROGRESS.md && (grep -q "format: msflow-yaml/0.4" PROGRESS.md && echo "v0.4" || echo "legacy (v0.3 checkbox)") || echo "(none)"`
 
 ## Your task
 
@@ -113,9 +114,34 @@ git add .claude-multi-session/
 git commit -m "chore: upgrade .claude-multi-session/ templates to v<version>"
 ```
 
+### 7. PROGRESS.md 格式轉換（v0.3 checkbox → v0.4 YAML）
+
+After the template upgrade (or even if all templates were already up to date), check the project's `PROGRESS.md`:
+
+- If `PROGRESS.md` does not exist → skip this section silently.
+- If its frontmatter already contains `format: msflow-yaml/0.4` → print "PROGRESS.md 已是 v0.4 格式" and skip.
+- Otherwise it is a legacy (v0.3 checkbox) file — offer conversion via `AskUserQuestion`:
+  > `PROGRESS.md` 仍是 v0.3 checkbox 格式。要轉換成 v0.4 YAML milestone 區塊嗎？（/multi-session:dispatch 等指令已不支援 legacy 解析）
+
+**Conversion rules (per `### Mx.y` milestone section):**
+
+- Checkbox `[x]` → `status: done`；`[ ]` → `status: todo` — but the old frontmatter overrides: `in_progress:` 含該 ID → `status: in_progress`；`skipped:` 含該 ID → `status: skipped`.
+- `<!-- sessionId -->` comment with a real value → `assignee: <value>`; the literal placeholder `sessionId` → `assignee: null`.
+- 「註」 text after the checkbox → moved onto the `- **註**:` line (leave empty if none).
+- `- **Expected files**:` list → `file_scope:` entries.
+- `- **Effort**:` → `effort:`.
+- `- **ROI**:` → `roi:`, and its one-sentence justification moves to a `- **ROI 理由**:` line.
+- `depends_on:`: best-effort extraction from the `## Parallelism analysis` prose (e.g. "M1.2 depends on M1.1" → `depends_on: [M1.1]`). If uncertain, leave `[]` and flag that milestone in the conversion report for manual review.
+- `intent:`: legacy files carry no intent — derive a one-liner from the milestone description where obvious; otherwise write a `<fill me>` placeholder and flag it in the report.
+- `- **Acceptance**:` bullets: keep verbatim.
+- File frontmatter: replace the whole `skipped:` / `in_progress:` / `completed:` block with the marker only (`format: msflow-yaml/0.4`).
+- For each `status: done` milestone, try `git log --oneline --grep "^Mx.y:"` to find its milestone commit hash and back-fill `commit:`. Not found → `commit: null` + ⚠️ in the report.
+
+**UX (same confirm-before-write flow as the template upgrade):** present the full conversion result as a diff first; write to `PROGRESS.md` only after the user explicitly confirms. On decline, make no changes and report "PROGRESS.md left as legacy — dispatch/status/self-check will keep warning until converted."
+
 ## Behavior rules
 
-- This command only modifies files under `.claude-multi-session/`. Never touch `plugins/`, `tests/`, `docs/`, `CLAUDE.md`, or `PROGRESS.md`.
+- This command only modifies files under `.claude-multi-session/` — plus `PROGRESS.md`, **only** within the explicit §7 format-conversion flow and only after user confirmation. Never touch `plugins/`, `tests/`, `docs/`, or `CLAUDE.md`.
 - Never auto-commit. The user decides when to commit.
 - Never overwrite without user confirmation (step 4 is mandatory when changes exist).
 - Preserve directory structure when copying new files.

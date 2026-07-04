@@ -35,10 +35,10 @@ Try to load codebase-memory tools via `ToolSearch` (query: `select:mcp__codebase
 Check if the user provided arguments (milestone ID and/or branch). If not, use `AskUserQuestion` to select:
 
 **Question 1 — "Which milestone to review?"**
-- Build the option list from milestones in `in_progress:` frontmatter (these are the ones awaiting review).
-- If `in_progress:` is empty, check for worker branches with commits ahead of the session branch (`git log <session-branch>..worker/<id> --oneline` for each `worker/*` branch). List milestones whose `[x]` checkbox is set but are still in `in_progress:`.
+- Build the option list from milestones whose YAML block has `status: in_progress` (these are the ones awaiting review).
+- If none are `status: in_progress`, use the secondary heuristic: check for worker branches with commits ahead of the session branch (`git log <session-branch>..worker/<id> --oneline` for each `worker/*` branch), and list milestones whose block shows `status: done` but whose worker branch has not yet been merged.
 - Each option label: `Mx.y — <short description>`
-- Each option description: session assignment if known from `<!-- sessionId -->` comment
+- Each option description: session assignment from the milestone's `assignee:` field
 
 **Question 2 — "Which worker branch?"**
 - Options: `worker/*` branches that have commits ahead of the session branch
@@ -52,9 +52,9 @@ If only one worker branch has commits ahead of the session branch, auto-select i
 
 From PROGRESS.md, extract the selected milestone's `**Acceptance**:` section. Parse each bullet as an individual criterion.
 
-Also extract:
-- `**Expected files**:` — the files the milestone was supposed to touch
-- The `「註」` content if the checkbox is `[x]` (Worker's implementation notes)
+Also extract from the milestone's YAML block:
+- `file_scope:` — the files the milestone was supposed to touch
+- The 「- **註**:」 content if `status: done` (Worker's implementation notes)
 
 ### 5. Read the diff
 
@@ -68,9 +68,9 @@ git diff <session-branch>...<worker-branch>
 (Three-dot `...` for the diff: it diffs from the merge-base, so the output shows only the Worker's own changes even if the session branch advanced after the Worker branched. Two-dot would mix other Workers' merged work into the diff.)
 
 Also check:
-- **File scope compliance**: compare actually-changed files (from `git diff --name-only <session-branch>...<worker-branch>`) against the expected files list. Flag any unexpected files or missing expected files.
+- **File scope compliance**: compare actually-changed files (from `git diff --name-only <session-branch>...<worker-branch>`) against the `file_scope:` list. Flag any unexpected files or missing expected files.
 - **Commit message format**: check that commit messages match `Mx.y: <description>` pattern.
-- **PROGRESS.md updated**: verify the diff includes a change to the milestone's checkbox line.
+- **PROGRESS.md updated**: verify the diff includes the milestone's `status:` change to `done` + the filled 「- **註**:」 line.
 - **Atomic log present**: check if `docs/session-logs/*/session*/Mx.y-session*.md` exists in the diff.
 
 **Impact analysis (if codebase-memory available from step 2):**
@@ -112,7 +112,7 @@ Also run the rule compliance checks:
 📐 Rule compliance:
 - Commit message format (Mx.y: ...): ✅ / ❌
 - File scope matches dispatch: ✅ / ❌ <list unexpected files if any>
-- PROGRESS.md checkbox updated: ✅ / ❌
+- PROGRESS.md updated (status: done + 「註」): ✅ / ❌
 - Atomic log written: ✅ / ❌
 - Branch is worker/<id> (not main or session branch): ✅ / ❌
 ```
@@ -184,7 +184,9 @@ git merge --ff-only <worker-branch>
 
 If `--ff-only` fails, report the error and suggest the Worker rebase: "Ask the Worker to run `git rebase <session-branch>` on their branch, then re-merge."
 
-After merge (or skip), check if **all milestones in PROGRESS.md are now completed** (no unchecked `- [ ]` milestones remain, and `in_progress:` frontmatter is empty or will be after this one). If so, run the **daily-summary gate** before offering finalization (workflow.md `[Verify logs]` step, mandated by reviewer.md): for each worker, verify `docs/session-logs/<today>/<sessionId>/session-<sessionId>.md` exists (`test -f`). If any are missing, do **not** offer finalization — list the missing files and remind the Reviewer to `send_message` those Workers: "write your daily summary before I close your session." Stop the finalize path there; the Reviewer re-runs this command (or finalizes manually) once the summaries exist.
+**After a successful merge, back-fill the milestone's `commit:` field**: on the session branch, set `commit: <milestone commit hash>` in the milestone's YAML block in PROGRESS.md. This edit rides along with the state commit in post-review action 4 below. Block ownership returns to the Reviewer at this point.
+
+After merge (or skip), check if **all milestones in PROGRESS.md are now completed** (every milestone's `status:` is `done` or `skipped`, counting the one just reviewed). If so, run the **daily-summary gate** before offering finalization (workflow.md `[Verify logs]` step, mandated by reviewer.md): for each worker, verify `docs/session-logs/<today>/<sessionId>/session-<sessionId>.md` exists (`test -f`). If any are missing, do **not** offer finalization — list the missing files and remind the Reviewer to `send_message` those Workers: "write your daily summary before I close your session." Stop the finalize path there; the Reviewer re-runs this command (or finalizes manually) once the summaries exist.
 
 Only when the gate passes, offer finalization:
 
@@ -204,7 +206,7 @@ After merge (or skip), remind:
 1. send_message the verdict to the Worker (copy the block above)
 2. Update docs/review-logs/<today>.md: add row to "Review pass 一覽" table + add Mx.y-sessionN heading section
 3. Update Worker's atomic log status: review-pending → review-pass
-4. Update PROGRESS.md: move Mx.y from in_progress to completed, update 「現在進度」 line, then commit on the session branch: `git add PROGRESS.md && git commit -m "review: Mx.y completed"` (Reviewer state updates always live on the session branch, never uncommitted)
+4. Update PROGRESS.md: back-fill Mx.y's `commit: <hash>` in its YAML block (the Worker already set `status: done`), update 「現在進度」 line, then commit on the session branch: `git add PROGRESS.md && git commit -m "review: Mx.y completed"` (Reviewer state updates always live on the session branch, never uncommitted)
 5. Dispatch next milestone to the Worker (use /multi-session:dispatch), or send "Standby"
 ```
 

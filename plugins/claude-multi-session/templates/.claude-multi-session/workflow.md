@@ -20,7 +20,7 @@ main ─────────────────────────
 ```
 
 - **`main`**: untouched during the entire multi-session run. No direct commits.
-- **`session/<YYYY-MM-DD>-<slug>`**: created by the Reviewer (via audit) from `main`. The Reviewer stays checked out on this branch for the whole run — `PROGRESS.md` and every state update to it (`in_progress:` / `completed:` frontmatter, 「現在進度」 line, decision changelog) is committed here, never left uncommitted and never committed on `main`. All Worker milestones accumulate here via `--ff-only` merges. Merged back to `main` with `--no-ff` when the session concludes.
+- **`session/<YYYY-MM-DD>-<slug>`**: created by the Reviewer (via audit) from `main`. The Reviewer stays checked out on this branch for the whole run — `PROGRESS.md` and every state update to it (milestone YAML `status:` / `assignee:` / `commit:` fields, 「現在進度」 line, decision changelog) is committed here, never left uncommitted and never committed on `main`. All Worker milestones accumulate here via `--ff-only` merges. Merged back to `main` with `--no-ff` when the session concludes.
 - **`worker/<id>`**: one per Worker, branched from the session branch. Workers commit here; Reviewer merges to session branch after review pass.
 
 ## Roles at a glance
@@ -28,7 +28,7 @@ main ─────────────────────────
 | Role | Writes code? | Maintains `PROGRESS.md`? | Reads | Writes log | Code exploration |
 |---|---|---|---|---|---|
 | Reviewer | No | `## 現在進度` line only | All worker commits | `docs/review-logs/YYYY-MM-DD.md` | codebase-memory → `git diff` |
-| Worker | Yes (own milestone only) | Own checkbox + 「註」 | Own dispatch + own diff | `docs/session-logs/YYYY-MM-DD/sessionN/Mx.y-sessionN.md` + `session-N.md` | codebase-memory → Glob/Grep/Read |
+| Worker | Yes (own milestone only) | Own in-flight milestone's YAML block + 「註」 | Own dispatch + own diff | `docs/session-logs/YYYY-MM-DD/sessionN/Mx.y-sessionN.md` + `session-N.md` | codebase-memory → Glob/Grep/Read |
 | Project Manager (4+ workers) | No | No (delegates to Reviewer) | Reviewer's master log | Cross-day summary for user | N/A |
 
 Full job descriptions: `roles/reviewer.md`, `roles/worker.md`, `roles/project-manager.md`.
@@ -56,13 +56,17 @@ Full job descriptions: `roles/reviewer.md`, `roles/worker.md`, `roles/project-ma
                        (worker verifies: pwd = ../worker-<id>, branch = worker/<id>)
                            │
 [Dispatch wave 1]      Reviewer cross-checks file-region overlap → parallel dispatch
-                       (one milestone each, with explicit "don't touch X/Y/Z" list)
+                       (one milestone each, with explicit "don't touch X/Y/Z" list;
+                        each dispatched milestone's YAML → status: in_progress + assignee,
+                        committed on session branch as `dispatch: Mx.y in_progress`)
                            │
 [Execute]              worker writes code in own worktree → build 0 error
-                       → commit to worker/<id> branch → send_message done
+                       → commit to worker/<id> branch (incl. own milestone YAML
+                         status: done + 「註」) → send_message done
                            │
 [Review]               Reviewer reads `git log session/<slug>..worker/<id> --stat` + `git diff`
                        → pass: git checkout session/<slug> && git merge --ff-only worker/<id>
+                               then back-fill milestone YAML `commit: <hash>`
                        → fail: send_message with fail reason, worker fixes on same branch
                            │
 [Pre-next rebase]      worker runs `git rebase session/<slug>` to pick up merged work
@@ -91,7 +95,7 @@ Full job descriptions: `roles/reviewer.md`, `roles/worker.md`, `roles/project-ma
 This is the single most important invariant. Every dispatch:
 
 1. Reviewer consults `PROGRESS.md` + `git status` + already-dispatched manifest.
-2. Confirms the new milestone's expected files **do not overlap** any other in-flight milestone.
+2. Confirms the new milestone's `file_scope` **does not overlap** any other in-flight milestone's.
 3. Spells out "don't touch X / Y / Z" in the dispatch message.
 
 Workers prefer to **hold over scope-creep**: if they need to touch a file outside their dispatched range, they `send_message` Reviewer first.
@@ -155,19 +159,16 @@ git branch -d session/<slug>
 
 After finalize, the session branch is deleted. All milestone commits are reachable from `main` via the merge commit.
 
-## Design-decision skip-list
+## Design-decision skips
 
-`PROGRESS.md` MUST contain a machine-readable skipped-milestones list (YAML frontmatter or a fenced block):
+There is no separate skip-list. A skip is recorded in two places, both Reviewer-owned:
 
-```yaml
-skipped:
-  - M9.2  # 2026-05-14 user decided to defer, see <log link>
-  - M9.3
-```
+1. The milestone's own YAML block: Reviewer sets `status: skipped`.
+2. An entry in the `PROGRESS.md` "設計決策變更紀錄 / Decision changelog" section (date + reason + log link).
 
-**Reviewer dispatches → check the skip list first.** Don't rely on Worker catching a "wait, isn't this skipped?" moment.
+**Reviewer dispatches → check each candidate milestone's `status:` field first.** Only `status: todo` is dispatchable; `skipped` / `done` / `in_progress` are not. Don't rely on Worker catching a "wait, isn't this skipped?" moment.
 
-If a skipped item needs to be un-skipped: Reviewer asks user → user confirms → Reviewer updates skip-list and writes an entry in `PROGRESS.md` "設計決策變更紀錄 / Decision changelog" section before dispatching.
+If a skipped item needs to be un-skipped: Reviewer asks user → user confirms → Reviewer flips `status: skipped → todo` and writes another entry in the Decision changelog before dispatching.
 
 ## Abort / redirect protocol
 
@@ -185,29 +186,49 @@ If a Worker discovers mid-execution that the spec is wrong, the dispatch was a m
 
 ## PROGRESS.md write strategy
 
-With worktree isolation, each Worker edits `PROGRESS.md` in their own worktree — no more shared-working-tree race conditions (see [[progress-md-race]]). However, write-ownership rules remain as defense-in-depth:
+With worktree isolation, each Worker edits `PROGRESS.md` in their own worktree — no more shared-working-tree race conditions (see [[progress-md-race]]). However, write-ownership rules remain as defense-in-depth. Ownership follows the milestone lifecycle:
 
-- **`現在進度 / current` line** — Reviewer-only. Workers do not edit this line.
-- **Worker checkbox + 「註」** — each Worker only edits the row(s) for their own milestone. The dispatch message must make ownership clear.
-- **Skip-list / Decision changelog** — Reviewer-only.
+- **Audit output**: every milestone starts with `status: todo`, `assignee: null`, `commit: null`, 「- **註**:」 left empty.
+- **Dispatch (Reviewer, on the session branch)**: sets that milestone's `status: in_progress` + `assignee: <sessionId>`, committed as `dispatch: Mx.y in_progress`. From this commit until the review merge, that milestone's YAML block + its 「- **註**:」 line are the **Worker's exclusive write region**.
+- **Worker** (first `git rebase session/<slug>` to pick up the dispatch commit): inside the milestone commit, flips `status` to `done` and fills 「- **註**:」. The Worker **never touches the `commit:` field** (the hash is unknowable at write time) and never edits other milestones' blocks.
+- **Review pass (Reviewer)**: back-fills `commit: <hash>`; block ownership returns to the Reviewer.
+- **Skip**: Reviewer sets `status: skipped` + a Decision changelog entry (see "Design-decision skips" above).
+- **Blocked**: a Worker may set `status: blocked` on their own in-flight milestone and raise a 🚩 flag.
+- **Reviewer-only regions**: the `現在進度 / current` line, the Decision changelog, and every milestone block that is **not** in-flight.
 
 The Reviewer's `git merge --ff-only` integrates each Worker's `PROGRESS.md` edits into the session branch one at a time, so conflicts surface at merge time (fixable) rather than silently corrupting data.
 
-**Milestone checkbox line (machine-readable state).** The first line under each `### Mx.y` heading in `PROGRESS.md` is:
+**Milestone YAML block (machine-readable state).** `PROGRESS.md` opens with the format-marker frontmatter:
 
 ```
-- [ ] <!-- sessionId --> 「註」
+---
+format: msflow-yaml/0.4
+---
 ```
 
-The audit writes it unchecked with a placeholder comment. On completion the Worker flips `[ ] → [x]`, replaces `sessionId` with their actual session ID, and appends implementation notes after 「註」. `/multi-session:dispatch`, `/multi-session:status`, and `/multi-session:self-check` all parse this line — a milestone without it is invisible to the tooling.
+and each `### Mx.y` heading is immediately followed by a fenced `yaml` block:
 
-**Reviewer commits on the session branch.** The Reviewer stays checked out on `session/<slug>` and commits every PROGRESS.md state update (`in_progress:` / `completed:` frontmatter, 「現在進度」 line, decision changelog) there as it happens. Never leave these edits uncommitted — an uncommitted `PROGRESS.md` blocks `git checkout` / merge operations, and committing them on `main` would violate the "main untouched" invariant.
+```yaml
+status: todo        # todo | in_progress | blocked | done | skipped
+intent: <one line — what this milestone solves>
+assignee: null      # worker sessionId, filled at dispatch
+file_scope:
+  - <path-or-glob>
+depends_on: []      # e.g. [M1.1] — structured dependencies
+effort: M           # S | M | L
+roi: high           # high | medium | low
+commit: null        # back-filled by Reviewer on review pass
+```
+
+`/multi-session:dispatch`, `/multi-session:status`, and `/multi-session:self-check` all parse this block — a milestone without it is invisible to the tooling. A `PROGRESS.md` whose frontmatter lacks the `format: msflow-yaml/0.4` marker is treated as legacy (v0.3 checkbox format).
+
+**Reviewer commits on the session branch.** The Reviewer stays checked out on `session/<slug>` and commits every PROGRESS.md state update (milestone YAML `status:` / `assignee:` / `commit:` fields, 「現在進度」 line, decision changelog) there as it happens. Never leave these edits uncommitted — an uncommitted `PROGRESS.md` blocks `git checkout` / merge operations, and committing them on `main` would violate the "main untouched" invariant.
 
 ## Standard pitfalls (and what to do)
 
 | Pitfall | Mitigation |
 |---|---|
-| Reviewer dispatches a skipped milestone | Reviewer must check skip-list before every dispatch |
+| Reviewer dispatches a skipped milestone | Reviewer must check each milestone's `status:` field before every dispatch (only `todo` is dispatchable) |
 | Race on PROGRESS.md | Structurally eliminated by worktree isolation; see [[progress-md-race]]. Write-ownership rules retained as defense-in-depth |
 | Worker session crashes mid-milestone | Reviewer re-dispatches with explicit "you are new, previous session died" + full task content |
 | Two workers about to modify shared decision-log area | Reviewer broadcasts "X is already editing here" before dispatching the second |

@@ -32,6 +32,8 @@ These steps are not optional — do them every time, even if you "think you reme
 
 ### 2. Grill — user intent discovery (mandatory, do NOT skip)
 
+> **Plan-provided intent shortcut**: if the user has already supplied a plan/spec containing per-feature `intent:` blocks (e.g. a Superpowers plan), map those intents directly into each milestone's `intent:` YAML field and skip the grill questions the plan already answers — only ask the ones still missing.
+
 Before scanning any code, establish user intent. Use `AskUserQuestion` to ask these 5 questions in a single call. Each question allows the user to answer freely or skip with "N/A".
 
 | # | Question | Purpose |
@@ -91,7 +93,9 @@ Each milestone must have all of:
 
 - **ID**: `Mn.m` (n is theme cluster, m is sub-step). Cluster related milestones (M1.1, M1.2, M1.3 = same theme, can be sequenced or paralleled within theme).
 - **Description**: 1-2 lines, action-oriented (start with verb: "Add", "Refactor", "Replace", "Test", "Document", "Remove").
-- **Expected files**: explicit list of paths the worker is expected to touch. Tight is better than loose. Prefer 1-5 files; if a milestone touches >10 files, break it down further.
+- **Intent**: one sentence — what this milestone solves. Source: the user's goal from Grill Q1, or the `intent:` block of a user-provided plan. Goes into the milestone's `intent:` YAML field.
+- **File scope** (`file_scope`): explicit list of paths the worker is expected to touch. Tight is better than loose. Prefer 1-5 files; if a milestone touches >10 files, break it down further.
+- **depends_on**: explicit list of milestone IDs this one depends on (`[]` if none). The Parallelism analysis prose stays as-is, but every dependency must also be written into the milestone's `depends_on:` YAML field — prose alone is invisible to the tooling.
 - **Acceptance criteria**: 2-3 concrete bullets. Each must be testable by a Reviewer reading `git diff` + running the build, without requiring the milestone author's verbal explanation. **Embed test specs directly in the criteria** — if a criterion can be verified by running a command or test, write the verification inline (e.g., "`npm test -- --grep 'auth'` passes", "`curl localhost:3000/health` returns 200"). Do not create a separate test section. Do not use `[diff]` / `[test]` / `[run]` markers.
 - **Effort**: `S` (<1 hour), `M` (1-3 hours), or `L` (>3 hours). Prefer S/M; an `L` milestone should be broken down if possible.
 - **ROI**: `high` / `medium` / `low` with a one-sentence justification (impact on users, devs, or future velocity).
@@ -102,7 +106,7 @@ Sweet spot: 5-8 milestones. Fewer = audit too shallow. More = audit lost focus.
 
 Analyze file-region overlap between the milestones you proposed:
 
-- Build a mental graph: milestone → set of expected files
+- Build a mental graph: milestone → its `file_scope` set
 - Count maximum independent set (milestones whose file sets don't overlap with each other)
 - That's the upper bound on useful parallelism
 - Recommend `min(max_independent_set, 3)` workers — beyond 3, Reviewer typically becomes the bottleneck
@@ -115,13 +119,13 @@ If max independent set is 1 (all milestones touch the same hot file), recommend 
 
 ### 7. Write `PROGRESS.md`
 
-Format (frontmatter is the machine-readable skip-list per the workflow spec):
+**Resume-mode note**: if a `PROGRESS.md` already exists but its frontmatter lacks the `format: msflow-yaml/0.4` marker, it is a legacy (v0.3 checkbox) file. Do **not** append v0.4 blocks onto a legacy file — ask the user to run `/multi-session:upgrade` to convert it first (or confirm regenerating from scratch).
 
-```markdown
+Format (the frontmatter carries only the format marker; milestone state lives in each milestone's `status:` field):
+
+````markdown
 ---
-skipped: []
-in_progress: []
-completed: []
+format: msflow-yaml/0.4
 ---
 
 # PROGRESS
@@ -142,14 +146,25 @@ audit phase complete — awaiting user to select milestones for dispatch.
 
 ## Milestones
 
-### M1.1 — <description>
-- [ ] <!-- sessionId --> 「註」
-- **Expected files**: `<path1>`, `<path2>`
+### M1.1 — <action-oriented description>
+
+```yaml
+status: todo        # todo | in_progress | blocked | done | skipped
+intent: <one line — what this milestone solves (from user goal / plan intent block / Grill Q1)>
+assignee: null      # worker sessionId, filled at dispatch
+file_scope:
+  - <path-or-glob>
+depends_on: []      # e.g. [M1.1] — structured dependencies
+effort: M           # S | M | L
+roi: high           # high | medium | low
+commit: null        # back-filled by Reviewer on review pass
+```
+
 - **Acceptance**:
-  - <criterion 1 — include test command inline if verifiable>
+  - <criterion 1 — verifiable; include test command inline if runnable>
   - <criterion 2>
-- **Effort**: <S/M/L>
-- **ROI**: <high/medium/low> — <one-sentence justification>
+- **ROI 理由**: <one-sentence justification>
+- **註**: <Worker fills "<sessionId> — implementation notes" on completion; leave empty until then>
 
 ### M1.2 — ...
 (repeat for each milestone)
@@ -172,24 +187,24 @@ audit phase complete — awaiting user to select milestones for dispatch.
 ## 設計決策變更紀錄 / Decision changelog
 
 (Empty at audit time; Reviewer appends as decisions are made during dispatch.)
-```
+````
 
-**Checkbox line convention (required, every milestone):** the first line under each `### Mx.y` heading is the machine-readable state line:
+**YAML block convention (required, every milestone):** the first thing under each `### Mx.y` heading is the machine-readable fenced `yaml` block:
 
-- Audit writes it unchecked with a placeholder comment: `- [ ] <!-- sessionId --> 「註」`
-- On completion the Worker flips `[ ] → [x]`, replaces `sessionId` with their actual session ID, and appends implementation notes after 「註」 — e.g. `- [x] <!-- sessionA --> 「註」 Used three-dot diff; structure unchanged.`
+- Audit writes it with initial values: `status: todo`, `intent: <...>`, `assignee: null`, `file_scope`, `depends_on`, `effort`, `roi`, `commit: null` — and leaves the 「- **註**:」 line empty.
+- On completion the Worker (inside the milestone commit) sets `status: done` and fills 「- **註**:」 with `<sessionId> — implementation notes`. The Worker does **not** touch `commit:` — the Reviewer back-fills it on review pass.
 
-`/multi-session:dispatch`, `/multi-session:status`, and `/multi-session:self-check` all parse this line. A milestone section without it is invisible to the tooling — do not omit it.
+`/multi-session:dispatch`, `/multi-session:status`, and `/multi-session:self-check` all parse this block. A milestone section without it is invisible to the tooling — do not omit it.
 
 ### 8. Create session branch + commit PROGRESS.md
 
 After writing PROGRESS.md, create the session branch that Workers will branch from, and commit PROGRESS.md onto it:
 
-1. **Check for existing session branch**: `git branch --list 'session/*'`. If one already exists (catchup/resume mode), `git checkout` it instead of creating a new one, and note the existing branch name for the report. Then continue with step 4.
+1. **Check for existing session branch**: `git branch --list 'session/*'`. If one already exists (catchup/resume mode), `git checkout` it instead of creating a new one, and note the existing branch name for the report. When resuming with an existing `PROGRESS.md`, also verify it carries the `format: msflow-yaml/0.4` marker — if not, stop and point the user to `/multi-session:upgrade` (do not build on a legacy-format file). Then continue with step 4.
 2. **Derive slug**: Use the project basename or the user's stated goal from Grill Q1 to build a short slug (lowercase, hyphens, no spaces). Example: `session/2026-05-27-add-auth`.
 3. **Create branch**: `git checkout -b session/<YYYY-MM-DD>-<slug> main`
 4. **Commit PROGRESS.md to the session branch**: `git add PROGRESS.md && git commit -m "audit: PROGRESS.md (<N> milestones)"`. Worker worktrees are clean checkouts branched from this branch — without this commit they would have no PROGRESS.md. This commit lands on the session branch only; `main` stays untouched.
-5. **Stay on the session branch** — do **not** checkout main. The Reviewer remains on `session/<slug>` for the rest of the run and commits every subsequent PROGRESS.md state update (`in_progress:` / `completed:` frontmatter, decision changelog) here. `main` receives nothing until finalize.
+5. **Stay on the session branch** — do **not** checkout main. The Reviewer remains on `session/<slug>` for the rest of the run and commits every subsequent PROGRESS.md state update (milestone YAML `status:` / `assignee:` / `commit:` fields, decision changelog) here. `main` receives nothing until finalize.
 
 The session branch name will be included in the report (§9) so the Reviewer can reference it when creating worktrees.
 

@@ -8,7 +8,7 @@ Copy this block when reporting milestone completion via `send_message`.
 📦 變更 / Changes (N files):
 1. <file 1>: <key change>
 2. <file 2>: <key change>
-3. PROGRESS.md (Mx.y → [x] + 「註」)
+3. PROGRESS.md (Mx.y → status: done + 「註」)
 4. docs/session-logs/<date>/sessionN/Mx.y-sessionN.md (atomic log)
 
 🎯 實作要點 / Implementation notes:
@@ -24,7 +24,7 @@ Copy this block when reporting milestone completion via `send_message`.
 - Commit message format ✓ (`Mx.y: ...`)
 - Committed to `worker/<id>` branch (not session branch or main) ✓
 - Didn't touch <other sessions' regions> ✓
-- PROGRESS.md updated ✓
+- PROGRESS.md updated (status: done + 「註」) ✓
 - Atomic log written ✓
 
 🤖 Auto-pass criteria check (if dispatch included):
@@ -47,6 +47,6 @@ Copy this block when reporting milestone completion via `send_message`.
 ## Fields explained
 
 - **驗收條件對照**: copy the criteria from the dispatch message verbatim; map each to "達成 (met)" / "部分達成 (partial)" / "未達成 (failed)" + brief reason if partial/failed.
-- **規則合規**: explicit checkbox audit. Catching a missed rule yourself is much cheaper than Reviewer catching it.
+- **規則合規**: explicit rule-by-rule audit. Catching a missed rule yourself is much cheaper than Reviewer catching it.
 - **踩坑**: link to `docs/pitfalls/<slug>.md` entries via wikilink. If you created a new pitfall entry, mention "new pitfall entry created" so Reviewer knows.
 - **Auto-pass check**: only fill in if the dispatch included auto-pass criteria. Honest reporting; lying here destroys the value of the mechanism.

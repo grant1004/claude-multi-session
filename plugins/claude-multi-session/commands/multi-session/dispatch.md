@@ -19,6 +19,7 @@ You are the **Reviewer** preparing a dispatch message for a Worker. This command
 ### 1. Pre-flight checks
 
 - If `PROGRESS.md` doesn't exist, tell the user to run `/multi-session:audit` first. Stop.
+- Check that `PROGRESS.md`'s frontmatter contains the `format: msflow-yaml/0.4` marker. If the marker is missing, the file is legacy (v0.3 checkbox format) — stop and tell the user to run `/multi-session:upgrade` first. Conflict detection must be built on a reliable format; this command does not attempt legacy parsing.
 - Detect the session branch: run `git branch --list 'session/*'`. If exactly one match, use it as `session/<slug>` for all subsequent steps. If zero matches, warn "no session branch found — create one with `git checkout -b session/<YYYY-MM-DD>-<slug> main`" and stop. If multiple matches, ask the Reviewer which one to use via `AskUserQuestion`.
 - Read `PROGRESS.md` in full before proceeding.
 
@@ -33,30 +34,28 @@ If ToolSearch returns the tools successfully, set `codebase_memory_available = t
 
 ### 3. Parse PROGRESS.md
 
-Extract from **YAML frontmatter**:
-- `skipped:` — milestones excluded from dispatch
-- `in_progress:` — milestones currently being worked on (their file regions are "held")
-- `completed:` — already done
-
-Extract from **milestone sections** (each `### Mx.y` heading):
+Extract from each **milestone section** (each `### Mx.y` heading) its fenced `yaml` block:
 - ID and description (from the heading)
-- Checkbox state: `[x]` = completed, `[ ]` = remaining
-- **Expected files**: the file list under `- **Expected files**:`
-- **Effort**: S / M / L
-- Sequencing notes: check the `## Parallelism analysis` section for dependencies (e.g. "M1.2 depends on M1.1")
+- `status:` — todo / in_progress / blocked / done / skipped
+- `assignee:` — worker sessionId (`null` until dispatched)
+- `file_scope:` — the milestone's file list
+- `depends_on:` — structured dependency list (milestone IDs); the `## Parallelism analysis` prose still carries context, but `depends_on:` is authoritative
+- `effort:` — S / M / L
 
 Build two lists:
 
 | List | Criteria |
 |---|---|
-| **Dispatchable** | Unchecked `[ ]`, not in `skipped:`, not in `in_progress:` |
-| **In-flight** | Listed in `in_progress:` — extract their expected file sets (these regions are "held") |
+| **Dispatchable** | `status: todo` (if any ID in `depends_on:` is not yet `status: done`, still list it but add a ⚠️ warning) |
+| **In-flight** | `status: in_progress` — extract their `file_scope:` sets (these regions are "held") |
+
+`status: done` / `status: skipped` milestones are excluded from both lists.
 
 **Edge cases:**
-- If a milestone is `[x]` but NOT in `completed:` frontmatter, flag the inconsistency but treat it as completed (checkbox wins).
-- If a milestone is in `in_progress:` but also `[x]`, flag this — someone forgot to move it to `completed:`.
+- If a milestone section has no YAML block, it is invisible to the tooling — flag it so the Reviewer can fix PROGRESS.md before dispatching it.
+- If a milestone is `status: in_progress` but `assignee:` is null/empty, flag this — dispatch is supposed to set both together.
 - If no dispatchable milestones remain, report "all milestones dispatched or completed" and stop.
-- If a dependency is unmet (e.g. M1.2 depends on M1.1 which is not yet completed), still show it as dispatchable but add a ⚠️ warning.
+- If a dependency is unmet (e.g. M1.2 has `depends_on: [M1.1]` and M1.1 is not yet `status: done`), still show it as dispatchable but add a ⚠️ warning.
 
 ### 4. Discover workers
 
@@ -72,7 +71,7 @@ Use `AskUserQuestion` with **2 questions in a single call**:
 
 **Question 1 — "Which milestone to dispatch?"**
 - Options: up to 4 dispatchable milestones, ordered by priority:
-  1. Milestones whose dependencies are all met (ready now)
+  1. Milestones whose `depends_on:` entries are all `status: done` (ready now)
   2. S-effort before M-effort before L-effort
   3. Higher ROI first
 - Each option label: `Mx.y — <short description>` (truncate description to fit)
@@ -86,7 +85,7 @@ Use `AskUserQuestion` with **2 questions in a single call**:
 
 ### 6. File-region conflict detection
 
-Compare the chosen milestone's expected files against **all in-flight milestones'** file sets:
+Compare the chosen milestone's `file_scope:` against the `file_scope:` sets of **all in-flight (`status: in_progress`) milestones**:
 
 - **No overlap** → clean dispatch. Proceed silently.
 - **Overlap detected** → print a warning block:
@@ -101,9 +100,9 @@ Compare the chosen milestone's expected files against **all in-flight milestones
 
 If `codebase_memory_available`:
 
-For each file in the milestone's expected files list, call `trace_path(function_name=<file>, mode="calls")` to discover callers and importers outside the milestone's scope. Compare these against in-flight milestones' file sets.
+For each file in the milestone's `file_scope:` list, call `trace_path(function_name=<file>, mode="calls")` to discover callers and importers outside the milestone's scope. Compare these against in-flight milestones' `file_scope:` sets.
 
-If hidden dependencies are found (a file not in the milestone's expected list imports or calls into a file that IS in scope, and that external file is held by another in-flight milestone):
+If hidden dependencies are found (a file not in the milestone's `file_scope:` imports or calls into a file that IS in scope, and that external file is held by another in-flight milestone):
 
 ```
 ⚠️ Hidden dependency detected (via codebase-memory):
@@ -117,7 +116,7 @@ If `codebase_memory_available = false`: skip this sub-step silently. The explici
 
 ### 7. Build the "don't touch" list
 
-Aggregate expected files from **all in-flight milestones** (those in `in_progress:`). Group by session if the `<!-- sessionId -->` comment is present in PROGRESS.md:
+Aggregate `file_scope:` entries from **all in-flight milestones** (those with `status: in_progress`). Group by each milestone's `assignee:` field:
 
 ```
 ⚠️ 不要動 (don't touch):
@@ -162,9 +161,9 @@ Build a complete dispatch message following the format in `.claude-multi-session
 
 If `codebase_memory_available`:
 
-Before generating the `🎯 技術建議 / Hints` section, call `search_graph` on the milestone's expected files to discover:
+Before generating the `🎯 技術建議 / Hints` section, call `search_graph` on the milestone's `file_scope:` files to discover:
 - What modules/functions each file imports or exports
-- Known callers of functions defined in the expected files
+- Known callers of functions defined in the `file_scope:` files
 - Architectural role of the file (e.g. "this is a command file", "this is a template consumed by init.md")
 
 Weave these findings into the hints section as concrete, actionable context — e.g.:
@@ -219,19 +218,19 @@ Then the dispatch block:
 3. Commit message format: `Mx.y: <description>`.
 4. Commits go to `worker/<sessionId>` branch, not the session branch or main. Verify with `git branch --show-current` before committing.
 5. Same commit must include:
-   - `PROGRESS.md` checkbox update (Mx.y `[ ] → [x]`) + 「註」 column with implementation notes
+   - `PROGRESS.md` update: your milestone's YAML `status: done` + fill the 「- **註**:」 line with implementation notes (do NOT touch the `commit:` field — the Reviewer back-fills it on review pass)
    - **Atomic log file** at `docs/session-logs/<today>/sessionN/Mx.y-sessionN.md` (use template `.claude-multi-session/log-templates/atomic.md`)
 6. Acceptance criteria 含可執行測試（e.g. `npm test`, `curl ...`）→ 測試必須 pass 才能 commit。
 7. Before starting work (while your tree is still clean): `git rebase session/<slug>` to pick up other Workers' merged work. Rebase refuses to run with uncommitted changes — do it first, not at commit time.
 
 If you skip the atomic log or PROGRESS.md update, the review will fail and you'll redo the commit. This is enforced — not optional.
 
-Run `/multi-session:self-check Mx.y` before sending your completion report — it validates file scope, commit message format, the PROGRESS.md checkbox, and atomic log presence automatically.
+Run `/multi-session:self-check Mx.y` before sending your completion report — it validates file scope, commit message format, the PROGRESS.md status field, and atomic log presence automatically.
 
 🤖 Auto-pass criteria (for 🤖-marked milestones only — omit this section entirely for ✍️ milestones):
 If all of the following hold, you may skip waiting for manual review:
 - [ ] Build returns 0 error
-- [ ] Changed files match the dispatched scope (`git diff --stat` shows only those files — plus `PROGRESS.md` and the atomic log under `docs/session-logs/`, which rule 5 requires and are always allowed)
+- [ ] Changed files match the dispatched scope (`git diff --stat` shows only those files — plus `PROGRESS.md` with your milestone's `status: done` + 「註」, and the atomic log under `docs/session-logs/`, which rule 5 requires and are always allowed)
 - [ ] Commit message matches `^Mx.y: ` regex
 - [ ] Atomic log written at the path above
 
@@ -246,18 +245,19 @@ If any fail, send normal completion-report and wait for manual review.
 - **Rule 6 (acceptance criteria tests)**: only applies when acceptance criteria include executable tests. If not, the rule still appears (template requires all seven) but is a no-op for the Worker.
 - **Auto-pass criteria section**: include for 🤖-marked milestones only. Omit the section entirely for ✍️ milestones.
 
-### 10. Suggest in_progress update
+### 10. Suggest status update
 
 After outputting the dispatch message, remind the Reviewer:
 
 ```
-📝 After sending, update PROGRESS.md frontmatter:
-  in_progress: [<existing>, Mx.y]
+📝 After sending, update the milestone's YAML block in PROGRESS.md:
+  status: in_progress
+  assignee: <sessionId>
 Then commit it on the session branch (you should already be checked out on `session/<slug>`):
   git add PROGRESS.md && git commit -m "dispatch: Mx.y in_progress"
 ```
 
-This ensures subsequent `/multi-session:dispatch` calls detect the correct held file regions, and keeps the session branch clean — uncommitted PROGRESS.md edits would block later `git checkout` / merge operations.
+This dispatch commit marks the start of the Worker's exclusive write region for that milestone's YAML block + 「註」 (the Worker picks it up via `git rebase session/<slug>`). It also ensures subsequent `/multi-session:dispatch` calls detect the correct held file regions, and keeps the session branch clean — uncommitted PROGRESS.md edits would block later `git checkout` / merge operations.
 
 ### 11. Stop
 
@@ -271,8 +271,8 @@ After outputting the dispatch message and the reminder, stop. Do not:
 
 - This command is **read-only**. It reads PROGRESS.md and peer state, asks questions, and prints output. It never writes files or sends peer messages.
 - Never `send_message` to workers. The Reviewer reviews, edits, and sends manually.
-- If PROGRESS.md has unexpected format (no frontmatter, missing milestone sections), parse what you can and note anomalies — don't error out silently.
+- If PROGRESS.md has unexpected format beyond the marker check (missing milestone YAML blocks, malformed fields), parse what you can and note anomalies — don't error out silently.
 - The "don't touch" list must be **comprehensive**. A missing in-flight file region is the most dangerous error this command can make — it leads to git conflicts between workers.
 - Keep the generated dispatch message faithful to the `dispatch.md` template format. Don't invent new sections or drop required ones (scope, don't-touch, rules, log requirement).
 - If all remaining milestones have unmet dependencies, report which dependencies block them and suggest the Reviewer wait or re-sequence.
-- If a milestone's expected files list is missing or empty in PROGRESS.md, flag this — the Reviewer must specify files before dispatching (file-region partitioning requires explicit file lists).
+- If a milestone's `file_scope:` list is missing or empty in PROGRESS.md, flag this — the Reviewer must specify files before dispatching (file-region partitioning requires explicit file lists).

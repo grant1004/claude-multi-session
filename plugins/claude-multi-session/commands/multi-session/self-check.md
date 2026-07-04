@@ -39,9 +39,10 @@ Detect the session branch (used as diff target in step 4):
 
 ### 3. Read PROGRESS.md
 
-Read `PROGRESS.md` in full. Find the milestone section (`### Mx.y`) and extract:
-- **Expected files**: the file list under `- **Expected files**:`
-- **Checkbox state**: is it already `[x]` or still `[ ]`?
+Read `PROGRESS.md` in full. First check the frontmatter for the `format: msflow-yaml/0.4` marker:
+
+- **Marker present (v0.4)**: find the milestone section (`### Mx.y`) and read its fenced `yaml` block — extract `file_scope:` (the expected files for Check 1), `status:`, `assignee:`, and `commit:`.
+- **No marker (legacy)**: fall back to the old checkbox parsing — the `- [ ] <!-- sessionId --> 「註」` line and the `- **Expected files**:` list — and print `⚠️ legacy 格式 — 建議跑 /multi-session:upgrade 轉換成 v0.4` at the top of the output.
 
 If the milestone ID is not found in PROGRESS.md, report error and stop.
 
@@ -56,14 +57,14 @@ Compare actual changes against expected files:
 - **Pre-commit** (changes staged but not committed): use `git diff --cached --stat` + `git diff --stat` (staged + unstaged)
 - **Post-commit** (milestone already committed): use `git diff --stat HEAD~1` or `git diff --stat <session-branch>..HEAD` (where `<session-branch>` is the branch detected in step 2)
 
-**Pass criteria**: every changed file (excluding PROGRESS.md and `docs/session-logs/`) appears in the expected files list. No unexpected files changed.
+**Pass criteria**: every changed file (excluding PROGRESS.md and `docs/session-logs/`) appears in the milestone's `file_scope:` list (legacy: Expected files list). No unexpected files changed.
 
 **Special allowances** (always pass even if not in expected files):
 - `PROGRESS.md` — required by workflow rules
 - `docs/session-logs/**` — atomic log, required by workflow rules
 
 **Fail examples**:
-- Changed `src/foo.ts` but expected files only lists `src/bar.ts`
+- Changed `src/foo.ts` but `file_scope:` only lists `src/bar.ts`
 - No changes at all (nothing to commit)
 
 Report: list each changed file with ✓ (in scope) or ✗ (out of scope).
@@ -80,17 +81,22 @@ Report: list each changed file with ✓ (in scope) or ✗ (out of scope).
 - `M3.1 add dispatch` (missing colon+space)
 - `M3.1: ` (empty description)
 
-#### Check 3: PROGRESS.md checkbox updated
+#### Check 3: PROGRESS.md status updated
 
 Read the current state of `PROGRESS.md` (working tree version, not committed):
-- Find the `### Mx.y` section
-- Check if the checkbox is `[x]`
+- Find the `### Mx.y` section's YAML block
+- Check the `status:` field
 
-**Pass criteria**: checkbox shows `[x]` (not `[ ]`).
+**Pass criteria**: `status: done`.
 
-**Fail if**: checkbox still shows `[ ]` — the worker forgot to update it.
+**Fail if**: status is still `todo` / `in_progress` — the worker forgot to update it.
 
-Also verify the `<!-- sessionId -->` comment is present after `[x]` (per convention). If missing, report as ⚠️ (warning, not fail).
+Additional verifications (⚠️ warnings, not hard fails):
+- `assignee:` should equal your own session ID (from step 2). Mismatched or empty → ⚠️.
+- The 「- **註**:」 line should be filled with `<sessionId> — implementation notes`. Empty → ⚠️.
+- `commit:` must still be `null` — the Worker never fills it. If it has a value → ⚠️ remind that this field is back-filled by the Reviewer on review pass.
+
+(Legacy fallback: check the checkbox is `[x]` and the `<!-- sessionId -->` comment has a real value.)
 
 #### Check 4: Atomic log exists
 
@@ -124,8 +130,8 @@ Print a structured checklist matching the auto-pass criteria format from `dispat
   <detail: list of files with ✓/✗ marks>
 - [✅/❌/⚠️] Commit message: format matches `^Mx.y: .+`
   <detail: actual message or "not yet committed">
-- [✅/❌] PROGRESS.md: checkbox updated to [x]
-  <detail: current state>
+- [✅/❌] PROGRESS.md: milestone YAML `status: done`
+  <detail: current status + assignee / 「註」 / commit-field warnings if any>
 - [✅/❌] Atomic log: exists at docs/session-logs/<date>/<session>/Mx.y-<session>.md
   <detail: path checked + frontmatter status>
 
