@@ -306,6 +306,27 @@ This broadcasts an introduction to each worker peer, collects acks, and prints a
 
 From there the Reviewer drives: dispatch → Worker executes on `worker/<id>` branch → Worker `send_message` completion-report → Reviewer reviews via `git log --stat` + `git diff` → pass: merge `worker/<id>` into session branch (`--ff-only`) → next dispatch. Workers rebase on the session branch (not main) before each milestone.
 
+### 7c-2. When a Worker needs your judgement
+
+Workers do not stop and ask in chat — a chat question gets buried by the next dispatch and
+the Worker stalls where nobody can see it. Instead they write the question to `DECISIONS.yml`
+at the project root:
+
+- **Reversible** (naming, file placement, log format) — the Worker records a default and
+  **keeps going**. You can overturn it within `revert_window_days` (default 7).
+- **Irreversible** (public interfaces, data migrations, anything sent outward or paid for) —
+  that milestone stops and waits for you. The Worker moves to other work.
+
+```
+/multi-session:pending                        # what is waiting on me, and for how long
+/multi-session:pending --resolve D-... B      # rule on it; the Worker is notified automatically
+```
+
+While anything is open, every dispatch message the Reviewer generates starts with a ⏸ list
+of it — so new work pushes old questions up rather than burying them. Raise
+`gate_threshold` in `DECISIONS.yml` from its default `999` (remind only) to e.g. `3` once
+you want dispatch to actually stop while decisions pile up.
+
 ### 7d. Finalize — merge session to main
 
 After all milestones are complete and daily summaries verified, the Reviewer finalizes the session:
