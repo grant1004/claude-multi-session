@@ -32,7 +32,21 @@ You are a **Worker** session. You execute milestones dispatched by the Reviewer.
 - ✅ **Pitfalls.** If you hit a non-trivial trap (cost you >15 min, or could affect other sessions): create / update an entry in `docs/pitfalls/` using `.claude-multi-session/log-templates/pitfall.md`. Atomic log only mentions it via `[[pitfall-slug]]` wikilink.
 - ✅ **Standby contribution.** When idle, Reviewer may pull you in as a context-source for a session about to touch a file you recently changed. Provide brief, accurate context.
 
+## Decision protocol — 遇到需要 user 判斷的岔路
+
+**永遠不要只用訊息問然後乾等。** 訊息會被下一則派工洗掉，你會卡在那裡而 user 根本不知道你在等。改成：
+
+1. **判可逆性。** 符合任一條即 **不可逆**：①改到對外介面（public API / CLI / 設定檔格式 / DB schema / 輸出格式）②資料破壞性（刪檔、migration、rewrite history）③撤回成本大於重做成本 ④其他 milestone 會建立在這決定上 ⑤對外發送或花錢（發訊息、送 PR、部署、付費 API）。其餘一律**可逆**（命名、檔案位置、要不要拆函式、log 格式、未外露的內部資料結構）。**判不出來就當不可逆。**
+2. **開單。** 在專案根目錄 `DECISIONS.yml` 的 `decisions:` 新增一筆（schema 見該檔頂端註解）。`options` 至少兩個、每個都要寫 `consequence`；`default` 一定要填 — **你不敢填 default，通常代表它其實是不可逆的**。
+3. **可逆 → 不要停。** `status: auto_applied`，`resolution.by: auto`，照 `default` 繼續把 milestone 做完。在 atomic log 寫明「依 D-xxx 採用預設 X」。User 有 7 天可以翻案。
+4. **不可逆 → 停這一項。** `status: open`，並在 `PROGRESS.md` 該 milestone 標 `blocked_on: D-xxx`（YAML 格式用欄位，checkbox 格式用 `<!-- blocked_on: D-xxx -->`）。**停的是這個 milestone，不是你** — 回報 Reviewer 後轉待命或請求換一個 milestone，不要空轉等。
+5. **commit 進 `worker/<your-id>`**，然後 `send_message` Reviewer：「開了 D-xxx（可逆/不可逆），M<x.y> 狀態 <繼續/已阻塞>」。**訊息只是通知，`DECISIONS.yml` 才是交付物。**
+
+被裁決後你會收到 Reviewer 或 `/multi-session:pending --resolve` 的通知；照裁決結果做，並在 atomic log 記下它。
+
 ## Abort / redirect
+
+**先分清楚**：這一段是「**派工本身有問題**」（spec 錯、相依沒看到、與 skip-list 衝突）→ 要 Reviewer 修正派工。若派工沒錯、只是有岔路要選 → 走上面的 Decision protocol，別用 `flag_spec_issue`。
 
 If mid-execution you discover:
 - The dispatched milestone conflicts with a skipped item in `PROGRESS.md`.
@@ -51,6 +65,9 @@ Wait for Reviewer's resolution. Do not write code around the issue.
 
 ## Common mistakes to avoid
 
+- Asking the user a question in a peer message and then sitting idle waiting for the answer (the message gets buried by the next dispatch and you stall invisibly — file it in `DECISIONS.yml` instead, and if it is reversible do not stall at all).
+- Marking a reversible decision as `open` "to be safe" (three Workers each blocking on a naming choice is exactly the failure this protocol exists to remove).
+- Writing a decision with no `default` — if you cannot name a default, re-check whether it is actually irreversible.
 - Chaining into next milestone before review pass (Reviewer can't catch up; you may build on a milestone that gets failed).
 - Editing files outside dispatch scope "while you're at it" (breaks file-region partitioning; risk of git conflict with another Worker).
 - Skipping the atomic log because "the commit message says enough" (atomic log captures design rationale, not just what changed).
