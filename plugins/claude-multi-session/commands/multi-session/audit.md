@@ -1,5 +1,5 @@
 ---
-allowed-tools: Bash, Read, Glob, Grep, Edit, Write, AskUserQuestion, ToolSearch
+allowed-tools: Bash, Read, Glob, Grep, Edit, Write, AskUserQuestion, ToolSearch, mcp__claude-peers__set_summary
 description: Reviewer audit phase — survey a project and produce PROGRESS.md with milestone candidates + recommended worker count
 ---
 
@@ -8,7 +8,7 @@ description: Reviewer audit phase — survey a project and produce PROGRESS.md w
 - Project root: !`pwd`
 - Working tree state: !`git status --short 2>/dev/null || echo "(not a git repository)"`
 - Recent commits: !`git log --oneline -20 2>/dev/null || echo "(no commits yet — fresh repo)"`
-- Existing `PROGRESS.md`: !`test -f PROGRESS.md && echo "yes (will refuse to overwrite without --force)" || echo "no"`
+- Existing `PROGRESS.md`: !`test -f PROGRESS.md && echo "yes (will stop and ask before overwriting — see §1)" || echo "no"`
 - Existing `CLAUDE.md`: !`test -f CLAUDE.md && head -5 CLAUDE.md || echo "(none)"`
 
 ## Your task
@@ -115,6 +115,8 @@ If max independent set is 1 (all milestones touch the same hot file), recommend 
 
 ### 7. Write `PROGRESS.md`
 
+**Resume mode — checkout first (order matters):** before writing anything, run `git branch --list 'session/*'`. If a session branch already exists (catchup/resume), `git checkout` it **now**, before touching PROGRESS.md — writing the file first and checking out after makes git refuse the checkout ("local changes would be overwritten"). On resume, **the PROGRESS.md already on the session branch is the current one**: read it and append/extend it there (new milestones, updated 「現在進度」, extended Audit summary) — do not regenerate from scratch, and do not overwrite Worker-written checkbox state or 「註」 content. In new-project mode (no session branch yet), just write the file in the working tree; the branch is created in §8.
+
 Format (frontmatter is the machine-readable skip-list per the workflow spec):
 
 ```markdown
@@ -185,7 +187,7 @@ audit phase complete — awaiting user to select milestones for dispatch.
 
 After writing PROGRESS.md, create the session branch that Workers will branch from, and commit PROGRESS.md onto it:
 
-1. **Check for existing session branch**: `git branch --list 'session/*'`. If one already exists (catchup/resume mode), `git checkout` it instead of creating a new one, and note the existing branch name for the report. Then continue with step 4.
+1. **Resume mode**: if §7 found an existing session branch, you already checked it out **before** writing PROGRESS.md — skip steps 2-3, note the existing branch name for the report, and continue with step 4 (use a commit message like `audit: extend PROGRESS.md (<N> new milestones)`).
 2. **Derive slug**: Use the project basename or the user's stated goal from Grill Q1 to build a short slug (lowercase, hyphens, no spaces). Example: `session/2026-05-27-add-auth`.
 3. **Create branch**: `git checkout -b session/<YYYY-MM-DD>-<slug> main`
 4. **Commit PROGRESS.md to the session branch**: `git add PROGRESS.md && git commit -m "audit: PROGRESS.md (<N> milestones)"`. Worker worktrees are clean checkouts branched from this branch — without this commit they would have no PROGRESS.md. This commit lands on the session branch only; `main` stays untouched.
