@@ -9,6 +9,7 @@ description: Upgrade .claude-multi-session/ templates to match the current plugi
 - Project root: !`pwd`
 - `.claude-multi-session/` exists: !`test -d .claude-multi-session && echo "yes" || echo "no"`
 - Source template dir exists: !`test -d "${CLAUDE_PLUGIN_ROOT}/templates/.claude-multi-session" && echo "yes" || echo "no"`
+- `DECISIONS.yml` exists: !`test -f DECISIONS.yml && echo "yes" || echo "no (step 5b will backfill it)"`
 
 ## Your task
 
@@ -86,6 +87,24 @@ Only reach this step if there are modified, new, or removed files. Use `AskUserQ
 **If "Cancel":**
 - Print "No changes made." and stop.
 
+### 5b. Backfill `DECISIONS.yml` (create-only)
+
+The decision queue lives at the project root (`./DECISIONS.yml`), not under
+`.claude-multi-session/`, because it is live project state like `PROGRESS.md`. Projects
+scaffolded before the queue existed therefore never receive it from a template sync —
+so this command backfills it.
+
+- If `./DECISIONS.yml` **does not exist**: copy `${CLAUDE_PLUGIN_ROOT}/templates/DECISIONS.yml`
+  to it and report it as created.
+- If it **does exist**: leave it completely alone — do not diff it, do not offer to
+  overwrite it, do not merge new keys into it. It may hold real pending decisions, and
+  overwriting it would destroy exactly what the queue exists to protect. If it is missing
+  newer top-level keys (`gate_threshold`, `revert_window_days`), just say so and let the
+  user add them by hand; the commands treat missing keys as their documented defaults.
+
+This is the one place where `/multi-session:upgrade` writes outside `.claude-multi-session/`.
+It is create-only and never destructive.
+
 ### 6. Report results
 
 After applying changes, print a summary:
@@ -115,7 +134,8 @@ git commit -m "chore: upgrade .claude-multi-session/ templates to v<version>"
 
 ## Behavior rules
 
-- This command only modifies files under `.claude-multi-session/`. Never touch `plugins/`, `tests/`, `docs/`, `CLAUDE.md`, or `PROGRESS.md`.
+- This command modifies files under `.claude-multi-session/`, plus one create-only exception: `./DECISIONS.yml` when it is missing (step 5b). Never touch `plugins/`, `tests/`, `docs/`, `CLAUDE.md`, or `PROGRESS.md`.
+- Never overwrite an existing `./DECISIONS.yml` — not even with user confirmation. It holds live pending decisions; recreating it is what the queue is designed to prevent.
 - Never auto-commit. The user decides when to commit.
 - Never overwrite without user confirmation (step 4 is mandatory when changes exist).
 - Preserve directory structure when copying new files.

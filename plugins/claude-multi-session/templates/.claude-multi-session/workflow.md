@@ -203,7 +203,53 @@ skipped:
 
 If a skipped item needs to be un-skipped: Reviewer asks user → user confirms → Reviewer updates skip-list and writes an entry in `PROGRESS.md` "設計決策變更紀錄 / Decision changelog" section before dispatching.
 
+## 決策佇列 / Decision queue
+
+**問題**：Worker 需要 user 判斷時，如果只用一則訊息問，訊息流是 LIFO 且無狀態的 — 下一則派工就把問題推出視窗，於是「那邊做一半在等結論、這邊也在等、再一個派工把全部待決策洗到後面被遺忘」。三個 Worker 併行時這是必然，不是意外。
+
+**解法**：決策不是一則訊息，是一個**物件** — 有 id、有狀態、有歸屬，寫進專案根目錄的 `DECISIONS.yml`（schema 與範例見該檔頂端註解）。
+
+### 可逆 / 不可逆判準（Worker 自判，這是整套機制的核心）
+
+只做佇列，是把「三個人排隊等你」變成「三個人排好隊等你」。真正要壓低的是**阻塞發生率**：
+
+符合**任一**條 → `irreversible`：
+
+1. **對外承諾** — public API、CLI 介面、設定檔格式、DB schema、輸出檔格式
+2. **資料破壞性** — 刪檔、資料 migration、rewrite git history
+3. **撤回成本 > 重做成本** — 改回來比當初做掉還貴
+4. **跨 milestone 擴散** — 其他 milestone 會建立在這個決定上
+5. **對外發送 / 花錢** — 發訊息、送 PR、部署、呼叫付費 API
+
+其餘一律 `reversible`：命名、檔案位置、要不要拆函式、log 格式、內部資料結構（未外露）、測試放哪。
+
+**判不出來時預設 `irreversible`（停下來問）** — 判錯而自走的代價不對稱。
+
+### 流程
+
+```
+                     ┌─ reversible ──→ auto_applied ──(user 翻案)──→ superseded
+raise (Worker)  ──→ ─┤                      │
+                     └─ irreversible ─→ open ┴─(user 裁決)─→ resolved
+```
+
+- **Worker 開單**：在 `DECISIONS.yml` 新增一筆（必附 `options` 與 `default`）→ commit 到 `worker/<id>` → `send_message` 通知 Reviewer。**訊息只是通知，檔案才是交付物** — 訊息會被洗掉，檔案不會
+- **可逆 → 不停工**：`status: auto_applied`，照 `default` 繼續做，並在 atomic log 寫明依據哪一筆 decision
+- **不可逆 → 停工**：`status: open`，該 milestone 標 `blocked_on: <id>`，Worker 轉去做別的或待命
+- **User 裁決**：`/multi-session:pending --resolve <id> <key>` → 回寫 `resolution` → 自動通知原 Worker 解除阻塞
+- **翻案**：不改舊筆，開新一筆 `supersedes: <舊 id>`，Reviewer 另排 revert milestone。誤判軌跡要留著
+
+**沒有時間 timeout。** timeout 假設 user 一定在線，半夜跑就變成「因為你在睡覺所以自動決定了」。分流依據只有可逆性。
+
+### 派工 gate（Reviewer）
+
+`/multi-session:dispatch` 讀 `DECISIONS.yml`：有 open 就把清單頂在派工訊息**最上面**（連 onboarding pre-block 都在它下面）；達到 `gate_threshold` 就擋住派工。預設 `999`＝只提醒不擋 — 第一版判錯就是整條產線停住，寧可先吵。跑順了再收緊到 3。
+
+**專案沒有 `DECISIONS.yml` ＝ 功能未啟用**，所有指令視同 0 筆照常運作（`/multi-session:upgrade` 會補檔）。
+
 ## Abort / redirect protocol
+
+**與決策佇列的分界**：這裡處理的是「**派工本身有問題**」（spec 錯了、相依沒看到、跟 skip-list 打架）— 要 Reviewer 修正派工。若只是「**有岔路要選**」而派工本身沒錯，走上面的決策佇列，不要用 `flag_spec_issue`（那會讓 Reviewer 以為要重派工）。
 
 If a Worker discovers mid-execution that the spec is wrong, the dispatch was a mistake, or a hidden dependency blocks the milestone:
 

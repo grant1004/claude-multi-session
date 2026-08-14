@@ -34,6 +34,10 @@ Copy this block when reporting milestone completion via `send_message`.
 - [ ] Atomic log written
 (If all four ✓: I'll proceed assuming auto-pass; please send fail message if you disagree.)
 
+⏸ 本 milestone 期間開的 decision (if any):
+- D-2026-08-14-02 (reversible) → 已依 default A 自走，未停工；user 可翻案
+- D-2026-08-14-01 (irreversible) → status open，M2.1 已標 blocked_on，**等裁決**
+
 🔍 踩坑 / Pitfalls hit (if any):
 - [[env-var-shadow]] — hit this one; updated the pitfall entry with my workaround.
 
@@ -49,4 +53,5 @@ Copy this block when reporting milestone completion via `send_message`.
 - **驗收條件對照**: copy the criteria from the dispatch message verbatim; map each to "達成 (met)" / "部分達成 (partial)" / "未達成 (failed)" + brief reason if partial/failed.
 - **規則合規**: explicit checkbox audit. Catching a missed rule yourself is much cheaper than Reviewer catching it.
 - **踩坑**: link to `docs/pitfalls/<slug>.md` entries via wikilink. If you created a new pitfall entry, mention "new pitfall entry created" so Reviewer knows.
+- **本 milestone 期間開的 decision**: list every entry you added to `DECISIONS.yml` while working, both the ones you auto-applied and the ones still open. Reversible ones matter too — the user only gets a chance to overturn a default they were told about, and the revert window is counted from when it was applied. Omit the section if you opened none.
 - **Auto-pass check**: only fill in if the dispatch included auto-pass criteria. Honest reporting; lying here destroys the value of the mechanism.

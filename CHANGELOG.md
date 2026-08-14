@@ -7,6 +7,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-08-14
+
+Decision queue — blocking user-decisions become files instead of chat messages.
+
+The problem it solves: with several Workers running, a question that needs the user's
+judgement was expressed as a peer message. Message flow is LIFO and stateless, so the
+next dispatch pushed the question out of view and it was forgotten — while the Worker
+that asked it sat blocked, invisibly. Multiple Workers could be stalled at once with no
+way to see how many.
+
+> Version note: `0.4.0` is reserved for the unmerged `feat/yaml-milestone-format` branch,
+> so this release takes `0.5.0` to avoid a collision.
+
+### Added
+
+- `/multi-session:pending` — read-only dashboard of decisions waiting on the user (oldest
+  first, with how long each has blocked and which milestone it holds), plus recently
+  auto-applied ones inside the revert window. `--resolve <id> <key>` writes the ruling,
+  commits, and messages the Worker that raised it; `--revert <id>` supersedes an
+  auto-applied decision with a new open one rather than rewriting the original record.
+- `templates/DECISIONS.yml` — the queue itself, copied to the project root by
+  `/multi-session:init`. Each entry carries id, raiser, milestone, reversibility, options
+  with consequences, a default, and a status (`open` / `auto_applied` / `resolved` /
+  `superseded`). Top-level `gate_threshold` (default `999`) and `revert_window_days`
+  (default `7`) are tunable per project.
+- Decision protocol in `roles/worker.md` and `workflow.md`: a five-rule reversibility test
+  (external commitment / data-destructive / undo costlier than redo / other milestones
+  build on it / sends outward or spends money — default to irreversible when unsure).
+  Reversible decisions are recorded and the default applied **without stopping work**;
+  only irreversible ones block, and they block the milestone rather than the Worker.
+  There is deliberately no time-based timeout: a timeout assumes the user is awake.
+- `tests/validate-templates.sh` checks 9 and 10 — the template keeps its top-level keys,
+  and every file in the chain (worker raises → queue holds → pending lists → dispatch
+  gates) still references `DECISIONS.yml`.
+
+### Changed
+
+- `/multi-session:dispatch` re-surfaces the queue: while decisions are open, the generated
+  dispatch message opens with a ⏸ block listing them, above even the onboarding pre-block,
+  so each dispatch pushes old questions up instead of burying them. At or above
+  `gate_threshold` open decisions it refuses to generate a dispatch at all. Milestones
+  carrying `blocked_on` pointing at a still-open decision are excluded from the
+  dispatchable list (both the YAML key and the checkbox-era `<!-- blocked_on: -->` comment
+  are recognised, since the milestone-format migration has not landed).
+- `/multi-session:status` prints one `⏸ Pending decisions` line; detail stays in `pending`.
+- `/multi-session:upgrade` now backfills `DECISIONS.yml` when it is missing. This is a
+  deliberate scope change — upgrade previously wrote nothing outside `.claude-multi-session/`,
+  and the queue lives at the project root. The exception is **create-only**: an existing
+  `DECISIONS.yml` is never overwritten, not even with confirmation, because it holds live
+  pending decisions.
+- `roles/reviewer.md`: the Reviewer carries the queue (surface it on every dispatch, never
+  answer a decision on the user's behalf, and schedule a real revert milestone when the
+  user overturns an already-applied default).
+- `messages/completion-report.md`: Workers report the decisions they opened, including
+  auto-applied ones — a default can only be overturned by a user who was told about it.
+
+### Compatibility
+
+Not breaking. A project with no `DECISIONS.yml` behaves exactly as it did on 0.3.0: the
+gate counts zero, `status` omits its line, and `pending` prints "not enabled" instead of
+erroring. `PROGRESS.md` structure is unchanged; `blocked_on` is optional.
+
 ## [0.3.0] - 2026-06-10
 
 ### Added

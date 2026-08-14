@@ -4,6 +4,21 @@ Copy this block into `send_message` to a Worker when assigning a new milestone.
 
 **For the Worker's first dispatch in a session, include the "onboarding pre-block"** so the Worker primes role context before executing. Subsequent dispatches can skip the pre-block.
 
+## Pending-decisions block (include on EVERY dispatch while any decision is open)
+
+Goes **above everything else**, including the first-dispatch pre-block. A dispatch is the
+message that buries the unanswered question — so it has to carry that question on its back.
+Omit the block entirely when nothing is open; never print an empty header.
+
+```
+⏸ 未決事項 2 筆 (等 user 裁決中，先貼在這裡免得被洗掉):
+- D-2026-08-14-01 — 設定檔格式用 INI 還是 TOML (sessionA 提，卡 2h13m，擋住 M2.1)
+- D-2026-08-14-03 — 錯誤碼要不要保留舊值 (sessionC 提，卡 45m，擋住 M3.2)
+查看/裁決: /multi-session:pending
+
+---
+```
+
 ## First-dispatch pre-block (include only on the worker's first dispatch in this session)
 
 ```

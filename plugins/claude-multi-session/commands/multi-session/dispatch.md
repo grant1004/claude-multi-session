@@ -22,6 +22,33 @@ You are the **Reviewer** preparing a dispatch message for a Worker. This command
 - Detect the session branch: run `git for-each-ref --format='%(refname:short)' refs/heads/session/` (clean branch names, no `*` checked-out marker). If exactly one match, use it as `session/<slug>` for all subsequent steps. If zero matches, warn "no session branch found — create one with `git checkout -b session/<YYYY-MM-DD>-<slug> main`" and stop. If multiple matches, ask the Reviewer which one to use via `AskUserQuestion`.
 - Read `PROGRESS.md` in full before proceeding.
 
+#### 1a. Decision-queue gate
+
+A decision waiting on the user is invisible in chat as soon as the next dispatch scrolls
+past it — which is exactly what dispatching does. So dispatch is where the queue gets
+re-surfaced.
+
+If `DECISIONS.yml` exists, read it and count entries with `status: open` as `N`
+(if the file is absent, set `N = 0` and skip the rest of this sub-step — projects
+scaffolded before the decision queue must dispatch exactly as before):
+
+- **`N = 0`** → proceed silently.
+- **`0 < N < gate_threshold`** (default `gate_threshold: 999`, i.e. remind but never
+  block) → proceed, and **carry the open list into step 9b**, which prepends a ⏸ block
+  to the generated dispatch message. Each new dispatch therefore pushes the pending
+  decisions back up instead of burying them.
+- **`N >= gate_threshold`** → **stop and do not generate a dispatch.** Print:
+  ```
+  ⛔ 派工已擋下 — 有 N 筆未決策事項 (gate_threshold: <value>)
+
+    <id>  <milestone>  <raised_by>  卡 <duration>
+    ...
+
+  三筆以上未決代表系統已經在空轉，再派工只會擴大「做一半」的帳面。
+  先跑 /multi-session:pending --resolve <id> <key> 收斂，或調高 DECISIONS.yml 的 gate_threshold。
+  ```
+  Do not offer to raise the threshold automatically — that is the user's call.
+
 ### 2. Load codebase-memory tools (two-tier)
 
 Try to load codebase-memory tools via `ToolSearch`:
@@ -48,8 +75,30 @@ Build two lists:
 
 | List | Criteria |
 |---|---|
-| **Dispatchable** | Unchecked `[ ]`, not in `skipped:`, not in `in_progress:` |
+| **Dispatchable** | Unchecked `[ ]`, not in `skipped:`, not in `in_progress:`, not blocked by an open decision (see below) |
 | **In-flight** | Listed in `in_progress:` — extract their expected file sets (these regions are "held") |
+
+**Blocked-by-decision detection.** A milestone is blocked when it carries a `blocked_on`
+reference to a decision whose `status` is still `open` in `DECISIONS.yml`. Two spellings
+exist because the milestone format is mid-migration — accept **both**:
+
+- YAML milestone block: a `blocked_on: D-xxx` key
+- Checkbox format: an HTML comment under the `### Mx.y` heading — `<!-- blocked_on: D-xxx -->`
+
+Exclude such milestones from **Dispatchable** and list them separately:
+
+```
+⏸ 被決策擋住 (not dispatchable):
+  M2.1 — blocked_on D-2026-08-14-01 (設定檔格式用 INI 還是 TOML)
+```
+
+If `blocked_on` points at a decision that is `resolved`, `auto_applied`, or absent from
+the file, the milestone is **dispatchable** — say so in the output so the stale marker
+gets cleaned up:
+
+```
+ℹ️ M2.1 的 blocked_on D-... 已 resolved — 可派工，建議順手移除該標記
+```
 
 **Edge cases:**
 - If a milestone is `[x]` but NOT in `completed:` frontmatter, flag the inconsistency but treat it as completed (checkbox wins).
@@ -177,7 +226,23 @@ If `codebase_memory_available = false`: generate hints from PROGRESS.md content 
 
 **Structure of the generated message:**
 
-If first-dispatch, prepend the onboarding pre-block:
+If step 1a found open decisions (`0 < N < gate_threshold`), prepend this block **above
+everything else, including the onboarding pre-block**. Position is the point: the newest
+message in the Worker's and the user's view now starts with what is still unanswered,
+which is the opposite of burying it.
+
+```
+⏸ 未決事項 <N> 筆 (等 user 裁決中，先貼在這裡免得被洗掉):
+- D-2026-08-14-01 — 設定檔格式用 INI 還是 TOML (sessionA 提，卡 2h13m，擋住 M2.1)
+- ...
+查看/裁決: /multi-session:pending
+
+---
+```
+
+If `N = 0`, omit this block entirely — no empty header.
+
+If first-dispatch, then the onboarding pre-block:
 ```
 👋 First dispatch in this session. Before touching the milestone below, do this onboarding **once**:
 
