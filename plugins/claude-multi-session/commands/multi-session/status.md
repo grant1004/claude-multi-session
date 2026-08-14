@@ -7,6 +7,7 @@ description: Print a concise status dashboard from PROGRESS.md — current phase
 
 - Project root: !`pwd`
 - `PROGRESS.md` exists: !`test -f PROGRESS.md && echo "yes" || echo "no (run /multi-session:audit first)"`
+- `DECISIONS.yml` exists: !`test -f DECISIONS.yml && echo "yes" || echo "no (decision queue not enabled)"`
 
 ## Your task
 
@@ -47,9 +48,20 @@ Milestones:
 
 Counts: N completed · N in-progress · N remaining · N skipped
 Decisions logged: N
+⏸ Pending decisions: N open · N auto_applied      ← /multi-session:pending
 
 Skipped: (none)
 ```
+
+The `⏸ Pending decisions` line comes from `DECISIONS.yml` (count entries by `status`),
+not from `PROGRESS.md`. Rules:
+
+- File absent → **omit the line entirely.** Projects scaffolded before the decision queue
+  existed must produce exactly the dashboard they always did.
+- `0 open` → still print the line (with `0 open`) if the file exists, so "the queue is
+  empty" and "the queue is not installed" stay distinguishable.
+- Never expand the decisions here — one line only. Details belong to
+  `/multi-session:pending`; this dashboard has a 30-line budget.
 
 Rules for the status column:
 - `✅` — checkbox is `[x]`

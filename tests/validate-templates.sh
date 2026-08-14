@@ -186,6 +186,59 @@ for relpath in "${branch_consistency_files[@]}"; do
   fi
 done
 
+# ---------- Check 9: DECISIONS.yml template exists and has required keys ----------
+echo "── Check 9: DECISIONS.yml template exists with required top-level keys"
+
+# The decision queue (see workflow.md「決策佇列」) stores blocking user-decisions as a
+# file instead of a chat message, so they can't be scrolled out of view. init.md and
+# upgrade.md both copy this template into the project root — if it goes missing or
+# loses a key, both commands silently produce a queue nothing can parse.
+DECISIONS_TEMPLATE="$REPO_ROOT/plugins/claude-multi-session/templates/DECISIONS.yml"
+decisions_rel="${DECISIONS_TEMPLATE#"$REPO_ROOT/"}"
+
+if [ ! -f "$DECISIONS_TEMPLATE" ]; then
+  fail "$decisions_rel — not found (init.md / upgrade.md copy this into the project root)"
+else
+  decisions_ok=1
+  for key in "version:" "gate_threshold:" "revert_window_days:" "decisions:"; do
+    if ! grep -q "^$key" "$DECISIONS_TEMPLATE"; then
+      fail "$decisions_rel — missing top-level key '$key'"
+      decisions_ok=0
+    fi
+  done
+  [ "$decisions_ok" -eq 1 ] && pass "$decisions_rel — all top-level keys present"
+fi
+
+# ---------- Check 10: decision-queue wiring is present in the files that need it ----------
+echo "── Check 10: decision-queue wiring present in commands + templates"
+
+# Each of these files owns one link in the chain: worker raises a decision, the queue
+# file holds it, pending lists it, dispatch gates on it. If any one drops its reference
+# the chain breaks silently — nothing errors, decisions just stop being visible.
+declare -a wiring=(
+  "plugins/claude-multi-session/commands/multi-session/pending.md|DECISIONS.yml"
+  "plugins/claude-multi-session/commands/multi-session/dispatch.md|DECISIONS.yml"
+  "plugins/claude-multi-session/commands/multi-session/status.md|DECISIONS.yml"
+  "plugins/claude-multi-session/commands/multi-session/init.md|DECISIONS.yml"
+  "plugins/claude-multi-session/commands/multi-session/upgrade.md|DECISIONS.yml"
+  "plugins/claude-multi-session/templates/.claude-multi-session/roles/worker.md|DECISIONS.yml"
+  "plugins/claude-multi-session/templates/.claude-multi-session/roles/reviewer.md|DECISIONS.yml"
+  "plugins/claude-multi-session/templates/.claude-multi-session/workflow.md|DECISIONS.yml"
+)
+
+for entry in "${wiring[@]}"; do
+  relpath="${entry%%|*}"
+  needle="${entry##*|}"
+  f="$REPO_ROOT/$relpath"
+  if [ ! -f "$f" ]; then
+    fail "$relpath — file not found"
+  elif grep -q "$needle" "$f"; then
+    pass "$relpath — references $needle"
+  else
+    fail "$relpath — no reference to $needle (decision-queue wiring lost)"
+  fi
+done
+
 # ---------- Summary ----------
 echo ""
 total=$((passes + failures))

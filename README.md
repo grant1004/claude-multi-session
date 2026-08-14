@@ -44,6 +44,7 @@ Then start N Claude Code sessions in the same repo, designate one as Reviewer, t
 | `/multi-session:review` | Reviewer review helper — reads git diff, compares against acceptance criteria, generates review verdict message, optionally merges on pass |
 | `/multi-session:self-check` | Worker pre-commit validation — checks auto-pass criteria before sending completion report |
 | `/multi-session:status` | Print a concise status dashboard from PROGRESS.md — current phase, milestone table, counts |
+| `/multi-session:pending` | List decisions waiting on you (and recently auto-applied ones); `--resolve <id> <key>` rules on one and unblocks the Worker |
 | `/multi-session:bootstrap` | Manual onboarding ritual (escape hatch — usually not needed; audit primes Reviewer, first dispatch primes Worker) |
 | `/multi-session:upgrade` | Upgrade `.claude-multi-session/` templates to match the current plugin version |
 
