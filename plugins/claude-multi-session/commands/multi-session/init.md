@@ -63,6 +63,15 @@ Files to expect in templates:
 
 Preserve directory structure. Don't flatten.
 
+### 2b. Copy the decision queue
+
+Copy `${CLAUDE_PLUGIN_ROOT}/templates/DECISIONS.yml` to `./DECISIONS.yml` (project root,
+beside `PROGRESS.md` — not inside `.claude-multi-session/`, because it is live project
+state like `PROGRESS.md`, not a template).
+
+If `./DECISIONS.yml` already exists, **skip it and say so**. It may hold real pending
+decisions; overwriting it would erase exactly the thing the queue exists to protect.
+
 ### 3. Create output directories
 ```sh
 mkdir -p docs/session-logs docs/review-logs docs/pitfalls
@@ -81,7 +90,7 @@ Append the contents of `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-snippet.md` to
 
 Summarize for the user:
 - Git status (existing repo / newly initialized / proceeded without git — flag the last loudly)
-- Files copied (count + tree)
+- Files copied (count + tree), including whether `DECISIONS.yml` was created or skipped
 - Directories created (including `docs/.obsidian/` for Obsidian vault use)
 - Whether CLAUDE.md was created / appended / skipped
 - Recommended `.gitignore` additions (informational, don't auto-edit):
@@ -96,6 +105,7 @@ Summarize for the user:
   - Verify `claude-peers-mcp` is installed and broker auto-starts
   - Open `docs/` as an Obsidian vault if you want graph view / backlinks (log templates use wikilink syntax)
   - In the Reviewer terminal: `claude-peers -id reviewer` → `/multi-session:audit` (primes role + produces PROGRESS.md)
+  - `/multi-session:pending` shows anything waiting on your decision (empty at first — Workers file into `DECISIONS.yml` when they hit a judgement call)
   - In each Worker terminal: `claude-peers -id sessionA` / `sessionB` / ... → say "standing by"
   - Back in Reviewer: `/multi-session:roll-call` then dispatch via `send_message` (use `dispatch.md` template, include first-dispatch pre-block on each worker's first task)
 
