@@ -1,0 +1,77 @@
+# DECISIONS.yml — 待決策佇列 (decision queue)
+#
+# 這個檔案存在的理由：
+# 「需要 user 判斷」的問題如果只用一則訊息表達，訊息流是 LIFO、無狀態的,
+# 後進訊息會把它推出視窗 → 決策被遺忘、worker 卡死等待、user 不知道有幾件在等。
+# 把它寫成檔案，它就有 id、有狀態、有歸屬，洗不掉。
+#
+# 使用方式：
+#   Worker  遇到需要 user 判斷的岔路 → 在這裡新增一筆 → commit 到 worker/<id> → 通知 Reviewer
+#   User    `/multi-session:pending` 看有幾件在等
+#   Reviewer `/multi-session:pending --resolve <id> <key>` 回寫裁決並通知原提問 worker
+#
+# 核心規則（詳見 .claude-multi-session/workflow.md「決策佇列」一節）：
+#   可逆的決定   → 寫下 default 後**直接照 default 做，不停工**（status: auto_applied）
+#   不可逆的決定 → 停工等 user 裁決（status: open）
+# 不做時間 timeout：timeout 假設 user 一定在線，半夜跑就變成「因為你在睡覺所以自動決定了」。
+
+version: 1
+
+# 一次有幾筆 open decision 就擋住新派工。
+# 預設 999 = 永不擋，只在派工訊息頂端提醒（第一版刻意保守：判錯就是整條產線停住）。
+# 跑順之後建議收緊到 3。
+gate_threshold: 999
+
+# auto_applied 的決定在幾天內仍列進 pending 的「可翻案」區。
+revert_window_days: 7
+
+decisions: []
+
+# ---------------------------------------------------------------------------
+# 範例（實際使用時把上面的 `decisions: []` 換成同樣結構的清單）
+#
+# decisions:
+#   - id: D-2026-08-14-01          # D-<YYYY-MM-DD>-<當日兩位流水號>
+#     title: 設定檔格式用 INI 還是 TOML
+#     raised_by: sessionA           # peer id
+#     raised_at: 2026-08-14T13:05+08:00
+#     milestone: M2.1               # 這個決定卡住哪個 milestone；無則 null
+#     reversibility: irreversible   # reversible | irreversible
+#     question: >
+#       設定檔要沿用 INI 還是換 TOML？換的話舊使用者的設定檔需要 migration。
+#     options:
+#       - key: A
+#         summary: 維持 INI
+#         consequence: 不需 migration，但巢狀結構要自己攤平
+#       - key: B
+#         summary: 換 TOML
+#         consequence: 結構乾淨，但需寫 migration 且舊檔要保留備份
+#     default: A                    # reversible 必填（會被自動採用）
+#                                   # irreversible 選填，僅作為給 user 的建議
+#     status: open                  # open | auto_applied | resolved | superseded
+#     resolution: null
+#     supersedes: null              # 若本筆是翻案，填被翻掉的 decision id
+#
+#   - id: D-2026-08-14-02
+#     title: atomic log 的時間戳要不要含時區
+#     raised_by: sessionB
+#     raised_at: 2026-08-14T13:40+08:00
+#     milestone: M1.4
+#     reversibility: reversible
+#     question: 時間戳格式用本地時間還是 ISO8601 含時區？
+#     options:
+#       - key: A
+#         summary: ISO8601 含時區
+#         consequence: 跨時區可讀，字串較長
+#       - key: B
+#         summary: 本地時間
+#         consequence: 短，但換機器會混淆
+#     default: A
+#     status: auto_applied          # 可逆 → 照 default 做，沒有停工
+#     resolution:
+#       chosen: A
+#       by: auto                    # user 裁決時填 user 的名字
+#       at: 2026-08-14T13:40+08:00
+#       note: reversible，依協議自動採用 default，user 可在 revert_window_days 內翻案
+#     supersedes: null
+# ---------------------------------------------------------------------------
